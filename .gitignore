@@ -5,3 +5,6 @@ __pycache__/
 *.pyc
 src/g1_bringup/config/models/*
 !src/g1_bringup/config/models/.gitkeep
+# the two fine-tuned detection models (23 MB each); other weights stay out of git
+!src/g1_bringup/config/models/batt.pt
+!src/g1_bringup/config/models/slot.pt

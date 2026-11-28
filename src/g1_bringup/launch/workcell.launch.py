@@ -44,7 +44,7 @@ def _nodes(context):
         node("g1_localization", "localizer_node", "localizer", layout),
         node("g1_localization", "synthetic_camera", "synthetic_camera", layout, IfCondition(str(sim))),
         node("g1_object_detection", "object_detector_node", "object_detector",
-             {"model_path": str(cfg / "models" / "yolo26n.pt")}, IfCondition(LaunchConfiguration("detection"))),
+             {"model_path": str(cfg / "models")}, IfCondition(LaunchConfiguration("detection"))),
     ]
 
 

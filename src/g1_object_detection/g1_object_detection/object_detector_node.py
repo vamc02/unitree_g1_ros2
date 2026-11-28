@@ -1,8 +1,7 @@
 """Object detection on a camera image -> vision_msgs/Detection2DArray.
 
-PLACEHOLDER: the ROS side (topics, messages, parameters) is done; the model is not. Put the YOLO26 code in
-`Detector.detect()` (or replace this file, keeping the interface below so the rest of the pipeline and the
-later pose/planning nodes don't change).
+The model is in detector.py: two fine-tuned YOLO26s-seg networks, "batt" (the wool batt) and "slot" (the
+opening of the timber box). This file is the ROS side only.
 
 Subscribes
     <image_topic>      sensor_msgs/Image   default /tripod_camera/image_raw; the head camera is
@@ -11,17 +10,26 @@ Publishes
     ~/detections       vision_msgs/Detection2DArray
                        header = the image's header (frame_id = the camera's optical frame, so a later node can
                        turn a detection into a 3D pose with TF: table -> tripod/head camera is already in TF)
-                       per detection: bbox (centre x/y + size, pixels), results[0].hypothesis.class_id / score
-    ~/debug_image      sensor_msgs/Image   boxes drawn on the image (only if publish_debug_image)
+                       per detection: bbox (centre x/y + size, pixels, axis-aligned),
+                       results[0].hypothesis.class_id ("batt" / "slot") and .score
+    ~/details          std_msgs/String, JSON, same order as ~/detections:
+                       {"stamp": sec, "frame_id": ..., "detections": [{"class", "score", "xyxy", "polygon",
+                       "obb": {"center", "length", "width", "angle_deg", "grasp_deg", "axis", "corners"},
+                       "filled" (slots only: share of the opening covered by a batt, 0-1)}]}
+    ~/debug_image      sensor_msgs/Image   masks, corners and labels drawn on the image (only if
+                                           publish_debug_image)
 Parameters
-    model_path, confidence, classes (text prompts for open-vocabulary models, e.g. ["wool insulation"]),
-    device ("cuda:0" / "cpu"), max_rate (Hz; frames arriving faster are skipped)
+    model_path   folder with <class>.pt per entry of `classes` (batt.pt, slot.pt), or a single .pt file
+    classes      which models of that folder to run, e.g. ["batt", "slot"]
+    confidence   threshold for every class; confidences = one threshold per entry of `classes` (overrides it)
+    device       "cuda:0" / "cpu"
+    max_rate     Hz; frames arriving faster are skipped
 """
 
 from __future__ import annotations
 
+import json
 import time
-from dataclasses import dataclass
 
 import cv2
 import numpy as np
@@ -29,35 +37,10 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
+from std_msgs.msg import String
 from vision_msgs.msg import Detection2D, Detection2DArray, ObjectHypothesisWithPose
 
-
-@dataclass
-class Box:
-    class_id: str
-    score: float
-    xyxy: tuple[float, float, float, float]          # pixels
-    mask: np.ndarray | None = None                   # optional HxW bool (segmentation models)
-
-
-class Detector:
-    """Replace the body of detect() with the YOLO26 model."""
-
-    def __init__(self, model_path: str, classes: list[str], confidence: float, device: str, logger) -> None:
-        self.confidence = confidence
-        self.logger = logger
-        logger.warn("object detector is a PLACEHOLDER: publishing empty detections until the model is added")
-        # e.g.
-        #   from ultralytics import YOLO
-        #   self.model = YOLO(model_path)
-        #   self.model.to(device)
-
-    def detect(self, bgr: np.ndarray) -> list[Box]:
-        # e.g.
-        #   r = self.model.predict(bgr, conf=self.confidence, verbose=False)[0]
-        #   return [Box(r.names[int(c)], float(s), tuple(b)) for c, s, b in
-        #           zip(r.boxes.cls.tolist(), r.boxes.conf.tolist(), r.boxes.xyxy.tolist())]
-        return []
+from .detector import Box, Detector, draw, to_dict  # noqa: F401  (Box re-exported: it is the interface type)
 
 
 def image_to_bgr(msg: Image) -> np.ndarray:
@@ -80,10 +63,18 @@ class ObjectDetectorNode(Node):
         image_topic = p("image_topic", "/tripod_camera/image_raw").value
         self.min_period = 1.0 / p("max_rate", 5.0).value
         self.publish_debug = p("publish_debug_image", False).value
-        self.detector = Detector(p("model_path", "yolo26n.pt").value, list(p("classes", ["object"]).value),
-                                 p("confidence", 0.4).value, p("device", "cuda:0").value, self.get_logger())
+        classes = list(p("classes", ["batt", "slot"]).value)
+        confidence = p("confidence", 0.4).value
+        per_class = list(p("confidences", [0.4, 0.5]).value)
+        if len(per_class) != len(classes):
+            self.get_logger().warn(f"confidences has {len(per_class)} entries for {len(classes)} classes: "
+                                   f"using confidence={confidence} for all")
+            per_class = [confidence] * len(classes)
+        self.detector = Detector(p("model_path", "/config/models").value, classes, confidence,
+                                 p("device", "cuda:0").value, self.get_logger(), dict(zip(classes, per_class)))
         self.create_subscription(Image, image_topic, self.on_image, qos_profile_sensor_data)
         self.pub = self.create_publisher(Detection2DArray, "~/detections", 10)
+        self.pub_details = self.create_publisher(String, "~/details", 10)
         self.pub_debug = self.create_publisher(Image, "~/debug_image", qos_profile_sensor_data) \
             if self.publish_debug else None
         self.last = 0.0
@@ -107,13 +98,11 @@ class ObjectDetectorNode(Node):
             d.results.append(h)
             out.detections.append(d)
         self.pub.publish(out)
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        self.pub_details.publish(String(data=json.dumps(
+            {"stamp": stamp, "frame_id": msg.header.frame_id, "detections": [to_dict(b) for b in boxes]})))
         if self.pub_debug is not None:
-            view = bgr.copy()
-            for b in boxes:
-                x1, y1, x2, y2 = (int(v) for v in b.xyxy)
-                cv2.rectangle(view, (x1, y1), (x2, y2), (255, 220, 25), 3)
-                cv2.putText(view, f"{b.class_id} {b.score:.2f}", (x1, max(20, y1 - 8)),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 220, 25), 2, cv2.LINE_AA)
+            view = draw(bgr, boxes)
             dbg = Image(header=msg.header, height=view.shape[0], width=view.shape[1], encoding="bgr8",
                         step=view.shape[1] * 3, data=view.tobytes())
             self.pub_debug.publish(dbg)

@@ -1,3 +1,4 @@
 # Python packages for the detector, installed only in the `detection` Docker image (docker/Dockerfile).
-# Add what the YOLO26 node needs here; the base image already has numpy 1.26 and opencv-contrib-python-headless.
-ultralytics
+# The base image already has numpy 1.26 and opencv-contrib-python-headless.
+# YOLO26 needs a recent ultralytics; the weights were trained with 8.4.220.
+ultralytics>=8.4.220

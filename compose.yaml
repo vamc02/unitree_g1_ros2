@@ -74,7 +74,7 @@ services:
       ros2 run g1_localization aruco_node --ros-args -r __node:=aruco_tripod
       --params-file /config/params.yaml
 
-  # ---------------------------------------------------------------- object detection (colleague's node)
+  # ---------------------------------------------------------------- object detection (batt + slot)
   object_detector:
     <<: *ros
     profiles: [detection]

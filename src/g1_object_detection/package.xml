@@ -3,7 +3,7 @@
 <package format="3">
   <name>g1_object_detection</name>
   <version>0.1.0</version>
-  <description>Object detection node (YOLO26) on a camera image; publishes vision_msgs/Detection2DArray. Placeholder until the detector code is added.</description>
+  <description>Object detection node (YOLO26) on a camera image; publishes vision_msgs/Detection2DArray. Finds the wool batt and the opening of the timber box.</description>
   <maintainer email="vamsiatkrishna@gmail.com">vamsi</maintainer>
   <license>TODO</license>
 

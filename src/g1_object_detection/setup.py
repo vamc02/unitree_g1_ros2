@@ -14,7 +14,7 @@ setup(
     zip_safe=True,
     maintainer="vamsi",
     maintainer_email="vamsiatkrishna@gmail.com",
-    description="Object detection (YOLO26) node -- placeholder until the detector code is added",
+    description="Object detection (YOLO26s-seg) node: wool batt and box opening",
     license="TODO",
     tests_require=["pytest"],
     entry_points={"console_scripts": ["object_detector_node = g1_object_detection.object_detector_node:main"]},

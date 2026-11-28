@@ -70,13 +70,14 @@ localizer:                         # g1_localization localizer_node: TF table ->
     jump_after_fixes: 5            # ...unless this many in a row agree (robot really moved / odom reset)
     fix_timeout_s: 2.0
 
-# ---------------------------------------------------------------- object detection (colleague's YOLO26 node)
+# ---------------------------------------------------------------- object detection (YOLO26s-seg: batt + slot)
 object_detector:
   ros__parameters:
     image_topic: /tripod_camera/image_raw
-    model_path: /config/models/yolo26n.pt
-    classes: ["wool insulation"]
-    confidence: 0.4
+    model_path: /config/models     # folder with <class>.pt for every entry of classes
+    classes: ["batt", "slot"]      # batt = wool batt, slot = opening of the timber box
+    confidence: 0.4                # used when confidences does not have one entry per class
+    confidences: [0.4, 0.5]        # per class, same order as classes
     device: cuda:0
     max_rate: 5.0
     publish_debug_image: true

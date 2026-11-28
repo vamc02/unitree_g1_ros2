@@ -4,7 +4,7 @@ ROS 2 Humble pipeline for the G1 at the insulation table, run with Docker Compos
 
 - **Localization:** ArUco markers seen by the tripod webcam and the G1 head camera, plus the G1's own odometry.
   The result is the robot's pose and the table's pose in one TF tree.
-- **Object detection:** YOLO26. The ROS interface is ready; the model code comes from a colleague.
+- **Object detection:** two fine-tuned YOLO26s-seg models find the wool batt and the opening of the timber box.
 - **Later (not in this repo yet):** a detection becomes a goal pose and the robot plans a hand motion to it.
 
 ## TF tree
@@ -28,7 +28,7 @@ table ──(localizer)──> odom ──(odometry)──> pelvis ──(robot_
 | `g1_robot` | `joint_state_node`, `odometry_node`, `description.launch.py` | `/lowstate` → `/joint_states`, the G1 odometry → `/odom` + TF `odom → pelvis`, URDF via robot_state_publisher, head camera optical frame |
 | `g1_cameras` | `tripod_camera_node` | Tripod USB webcam → `/tripod_camera/image_raw` + `camera_info` |
 | `g1_localization` | `aruco_node` (×2: `aruco_tripod`, `aruco_head`), `localizer_node`, `synthetic_camera` | Marker poses, `table → odom`, robot/table poses. `synthetic_camera` is for desk tests |
-| `g1_object_detection` | `object_detector_node` | YOLO26 placeholder: see its [README](src/g1_object_detection/README.md) |
+| `g1_object_detection` | `object_detector_node` | Wool batt and box opening (YOLO26s-seg) → `/object_detector/detections`: see its [README](src/g1_object_detection/README.md) |
 | `g1_bringup` | `workcell.launch.py` | `config/params.yaml` (every node's parameters), `layout.yaml`, `tripod_intrinsics.yaml` |
 | `third_party/unitree_msgs` | | `unitree_go`, `unitree_hg`, `unitree_api` messages, copied from `~/code/unitree_ros2` (BSD-3) |
 
