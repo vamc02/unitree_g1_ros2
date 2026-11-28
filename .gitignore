@@ -1,0 +1,7 @@
+build/
+install/
+log/
+__pycache__/
+*.pyc
+src/g1_bringup/config/models/*
+!src/g1_bringup/config/models/.gitkeep

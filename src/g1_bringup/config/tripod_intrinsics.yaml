@@ -1,0 +1,21 @@
+# Intrinsic calibration: 40 views, RMS reprojection error 0.220 px
+image_width: 1920
+image_height: 1080
+camera_name: webcam
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [1440.204516, 0.000000, 989.036595, 0.000000, 1433.935973, 595.057398, 0.000000, 0.000000, 1.000000]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [0.139215, -0.715792, 0.000142, 0.000051, 0.925081]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.000000, 0.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000, 0.000000, 1.000000]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [1440.204516, 0.000000, 989.036595, 0.000000, 0.000000, 1433.935973, 595.057398, 0.000000, 0.000000, 0.000000, 1.000000, 0.000000]

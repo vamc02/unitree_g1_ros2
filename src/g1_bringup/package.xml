@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>g1_bringup</name>
+  <version>0.1.0</version>
+  <description>Launch files and configuration (params, marker layout, tripod intrinsics) for the G1 workcell pipeline.</description>
+  <maintainer email="vamsiatkrishna@gmail.com">vamsi</maintainer>
+  <license>TODO</license>
+
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>g1_robot</exec_depend>
+  <exec_depend>g1_cameras</exec_depend>
+  <exec_depend>g1_localization</exec_depend>
+  <exec_depend>g1_object_detection</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

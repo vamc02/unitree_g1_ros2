@@ -1,0 +1,92 @@
+# Parameters for every node, keyed by node name.
+# In Docker this folder is mounted at /config: edit, then `docker compose restart <service>` -- no rebuild.
+# File paths below are the in-container paths. The launch file (g1_bringup workcell.launch.py) replaces
+# them with its own config_dir when run outside Docker.
+
+# ---------------------------------------------------------------- robot (TF tree)
+joint_states:                      # g1_robot joint_state_node: /lowstate -> /joint_states
+  ros__parameters:
+    source: lowstate               # lowstate | none (desk test: all joints at 0). Docker: JOINT_SOURCE in .env
+    lowstate_topic: /lowstate
+    publish_rate: 50.0
+
+odometry:                          # g1_robot odometry_node: robot odometry -> /odom + TF odom -> pelvis
+  ros__parameters:
+    source: sportmodestate         # sportmodestate | none. Docker: ODOM_SOURCE in .env
+    odom_topic: /odommodestate     # VERIFY on the robot: ros2 topic list | grep -i mode
+    odom_frame: odom
+    base_frame: pelvis
+
+# ---------------------------------------------------------------- tripod webcam
+tripod_camera:                     # g1_cameras tripod_camera_node
+  ros__parameters:
+    device: /dev/video0            # in the container; the host device is TRIPOD_DEVICE in .env
+    width: 1920                    # must match tripod_intrinsics.yaml
+    height: 1080
+    fps: 10.0                      # 1080p bgr8 is 6 MB per frame; keep this modest
+    intrinsics_file: /config/tripod_intrinsics.yaml
+    frame_id: tripod_camera_optical_frame
+
+aruco_tripod:                      # g1_localization aruco_node: T0-T2 -> tripod camera in the table frame
+  ros__parameters:
+    camera: tripod
+    layout_file: /config/layout.yaml
+    image_topic: /tripod_camera/image_raw
+    camera_info_topic: /tripod_camera/camera_info
+    camera_frame: tripod_camera_optical_frame
+    table_frame: table
+    broadcast_tf: true             # TF table -> tripod_camera_optical_frame
+    average_frames: 90             # the tripod doesn't move: average for low noise
+    hold_last_pose: true
+    publish_debug_image: true      # ~/debug_image: table outline drawn over the image
+
+# ---------------------------------------------------------------- head camera (RealSense on the robot's PC2)
+aruco_head:                        # g1_localization aruco_node: H0-H3 -> head camera in the table frame
+  ros__parameters:
+    camera: head
+    layout_file: /config/layout.yaml
+    image_topic: /camera/color/image_raw          # newer RealSense drivers: /camera/camera/color/image_raw
+    camera_info_topic: /camera/color/camera_info
+    camera_frame: head_camera_color_optical_frame # same name as in g1_robot description.launch.py
+    table_frame: table
+    broadcast_tf: false            # never true here: the URDF already places this frame on the robot
+    average_frames: 1              # the robot moves; smoothing happens in the localizer instead
+    hold_last_pose: false
+    max_reprojection_px: 2.0
+    publish_debug_image: true
+
+localizer:                         # g1_localization localizer_node: TF table -> odom
+  ros__parameters:
+    layout_file: /config/layout.yaml
+    fix_topic: /aruco_head/camera_pose
+    head_camera_frame: head_camera_color_optical_frame
+    table_frame: table
+    odom_frame: odom
+    robot_frame: torso_link        # frame reported on ~/robot_pose, ~/table_pose, ~/left_edge
+    publish_rate: 30.0
+    smoothing_alpha: 0.3           # 1.0 = trust each fix fully; lower = smoother, slower to correct drift
+    max_jump_m: 0.10               # a fix further than this from the estimate is ignored...
+    max_jump_deg: 10.0
+    jump_after_fixes: 5            # ...unless this many in a row agree (robot really moved / odom reset)
+    fix_timeout_s: 2.0
+
+# ---------------------------------------------------------------- object detection (colleague's YOLO26 node)
+object_detector:
+  ros__parameters:
+    image_topic: /tripod_camera/image_raw
+    model_path: /config/models/yolo26n.pt
+    classes: ["wool insulation"]
+    confidence: 0.4
+    device: cuda:0
+    max_rate: 5.0
+    publish_debug_image: true
+
+# ---------------------------------------------------------------- desk test without the robot
+synthetic_camera:                  # g1_localization synthetic_camera: renders what the head camera would see
+  ros__parameters:
+    layout_file: /config/layout.yaml
+    image_topic: /camera/color/image_raw
+    camera_info_topic: /camera/color/camera_info
+    camera_frame: head_camera_color_optical_frame
+    torso_in_table: [1.05, 2.25, -0.05, -85.0]    # x y z (m), yaw (deg); change live with ros2 param set
+    rate: 3.0

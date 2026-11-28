@@ -1,0 +1,111 @@
+# One container per node. Settings come from .env (robot) or sim.env (desk test):
+#
+#   docker compose build                                   # once, and after code changes
+#   docker compose up                                      # robot (+ tripod if COMPOSE_PROFILES has tripod)
+#   docker compose --env-file sim.env up                   # desk test, no robot, no webcam
+#   docker compose --profile detection up object_detector  # the YOLO26 node (GPU image)
+#   docker compose logs -f localizer                       # one node's output
+#   docker compose restart aruco_head                      # after editing src/g1_bringup/config/*
+#
+# Profiles: (none) robot TF + head camera + localizer · tripod · detection · sim
+
+x-ros: &ros
+  image: unitree_g1_ros2:latest
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+    target: runtime
+  network_mode: host          # DDS discovery with the robot (and between the containers)
+  ipc: host
+  init: true                  # forwards Ctrl-C / docker stop to the node
+  environment:
+    ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+    DDS_INTERFACE: ${DDS_INTERFACE:-192.168.123.99}
+  volumes:
+    - ./src/g1_bringup/config:/config:ro
+
+services:
+  # ---------------------------------------------------------------- robot TF tree
+  robot_description:
+    <<: *ros
+    command: ros2 launch g1_robot description.launch.py
+
+  joint_states:
+    <<: *ros
+    command: >-
+      ros2 run g1_robot joint_state_node --ros-args -r __node:=joint_states
+      --params-file /config/params.yaml -p source:=${JOINT_SOURCE:-lowstate}
+
+  odometry:
+    <<: *ros
+    command: >-
+      ros2 run g1_robot odometry_node --ros-args -r __node:=odometry
+      --params-file /config/params.yaml -p source:=${ODOM_SOURCE:-sportmodestate}
+
+  # ---------------------------------------------------------------- localization
+  aruco_head:
+    <<: *ros
+    command: >-
+      ros2 run g1_localization aruco_node --ros-args -r __node:=aruco_head
+      --params-file /config/params.yaml
+
+  localizer:
+    <<: *ros
+    command: >-
+      ros2 run g1_localization localizer_node --ros-args -r __node:=localizer
+      --params-file /config/params.yaml
+
+  # ---------------------------------------------------------------- tripod webcam
+  tripod_camera:
+    <<: *ros
+    profiles: [tripod]
+    devices:
+      - source: ${TRIPOD_DEVICE:-/dev/video0}     # long syntax: by-path names contain ':'
+        target: /dev/video0
+        permissions: rwm
+    command: >-
+      ros2 run g1_cameras tripod_camera_node --ros-args -r __node:=tripod_camera -r __ns:=/tripod_camera
+      --params-file /config/params.yaml
+
+  aruco_tripod:
+    <<: *ros
+    profiles: [tripod]
+    command: >-
+      ros2 run g1_localization aruco_node --ros-args -r __node:=aruco_tripod
+      --params-file /config/params.yaml
+
+  # ---------------------------------------------------------------- object detection (colleague's node)
+  object_detector:
+    <<: *ros
+    profiles: [detection]
+    image: unitree_g1_ros2:detection
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: detection
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    command: >-
+      ros2 run g1_object_detection object_detector_node --ros-args -r __node:=object_detector
+      --params-file /config/params.yaml
+
+  # ---------------------------------------------------------------- desk test
+  synthetic_camera:
+    <<: *ros
+    profiles: [sim]
+    command: >-
+      ros2 run g1_localization synthetic_camera --ros-args -r __node:=synthetic_camera
+      --params-file /config/params.yaml
+
+  # `docker compose run --rm shell` -> a shell with the workspace sourced (ros2 topic echo, tf2_echo, ...)
+  shell:
+    <<: *ros
+    profiles: [tools]
+    command: bash
+    stdin_open: true
+    tty: true
