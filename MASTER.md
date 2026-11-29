@@ -69,3 +69,15 @@ NOT ported: the script says so and stops there.
 
 It names every service it starts and never recreates a running `wbc`. Checked: syntax and the printed
 plan. Not checked: any `--go` run, on or off the robot.
+
+## JPEG copy of the tripod image for the second laptop
+
+The raw 1080p image (6 MB a frame) does not get through the robot network to the second laptop: on
+2026-11-29 no whole frame arrived. Run this here, next to the camera (stage 2 of `real_pipeline.sh` does it):
+
+```
+docker compose -f compose.yaml -f compose.jazzy.yaml run -d --rm --name tripod_compress shell python3 /ws/tools/robot/image_compress.py
+```
+
+It publishes `/tripod_camera/image_raw/compressed` (JPEG, about 0.25 MB a frame, at most 5 Hz), which the
+detector on the second laptop reads. Stop it with `docker stop tripod_compress`.

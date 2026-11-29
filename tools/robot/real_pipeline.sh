@@ -116,11 +116,15 @@ fi
 if stage "2  Robot model, odometry, tripod camera, ArUco, localiser, box from the rim stickers"; then
     note "Services are named one by one: a plain 'up' would recreate wbc and the robot would go limp."
     run "$COMPOSE --profile tripod --profile box_markers up -d --no-deps robot_description joint_states odometry lidar_restamp tripod_camera aruco_tripod aruco_head localizer box_markers"
+    note "JPEG copy of the tripod image for the second laptop (raw 6 MB frames do not get through the network):"
+    run "$COMPOSE run -d --rm --name tripod_compress shell python3 /ws/tools/robot/image_compress.py"
+    note "(if it says the name tripod_compress is in use, it is already running)"
 fi
 
 # ---------------------------------------------------------------------------------------------- 3
 if stage "3  Check the topics (10 s each)"; then
     topic /tripod_camera/image_raw      "tripod camera: TRIPOD_DEVICE_NAME in .env"
+    topic /tripod_camera/image_raw/compressed "image_compress.py of stage 2: the second laptop reads this one"
     topic /camera/color/image_raw       "head camera: stage 1"
     topic /localizer/robot_pose         "localiser: head camera must see floor marker 6"
     topic /box_markers/box_pose         "rim stickers: two must be readable, camera 1.3-1.5 m from the box, looking down"
