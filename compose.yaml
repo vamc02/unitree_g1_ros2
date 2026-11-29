@@ -93,6 +93,15 @@ services:
       --params-file /config/params.yaml
       -p "device_name:='${TRIPOD_DEVICE_NAME:-}'" -p "device:=${TRIPOD_DEVICE:-/dev/video0}"
 
+  # JPEG copy of the tripod image for the second laptop (raw 1080p frames do not fit through the robot network).
+  tripod_compress:
+    <<: *ros
+    profiles: [tripod, tripod_percipio]
+    volumes:
+      - ./src/g1_bringup/config:/config:ro
+      - ./tools/robot:/ws/tools/robot:ro
+    command: python3 /ws/tools/robot/image_compress.py
+
   # The same tripod camera topics from a Percipio GigE 3D camera (e.g. GM461-E1) instead of the webcam:
   # COMPOSE_PROFILES=tripod_percipio. The camera's own intrinsics are published, so tripod_intrinsics.yaml
   # is not used. TRIPOD_PERCIPIO_SERIAL picks one camera (empty = the first found).

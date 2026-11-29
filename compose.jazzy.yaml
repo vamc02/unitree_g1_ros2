@@ -34,6 +34,7 @@ services:
   localizer: *jazzy
   box_markers: *jazzy
   tripod_camera: *jazzy
+  tripod_compress: *jazzy
   tripod_percipio: *jazzy
   wbc: *jazzy
   aruco_tripod: *jazzy

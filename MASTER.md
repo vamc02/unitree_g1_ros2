@@ -24,15 +24,25 @@ Not run yet in this split: nothing here has been tried with two laptops on the r
   `batt_pose.where` is `on_rim`, `seated` or `beside`).
 - `hands_above_batt` already reads `/object_detector/batt_pose` (`batt_pose_topic` in `params.yaml`).
 
-## Start (same commands as before; `.env` on this branch adds the box_markers profile)
+## Start (one command)
 
 ```
-docker compose -f compose.yaml -f compose.jazzy.yaml up        # or plain `docker compose up` with the Humble image
+tools/robot/real_pipeline.sh
 ```
 
-`.env` here differs from `displacement` in two lines: `COMPOSE_PROFILES=tripod,box_markers` and
-`BOX_MARKERS_ARGS` (points `box_markers` at the tripod camera). `DDS_INTERFACE` is still this laptop's
-address, 192.168.123.222.
+`.env` sets `COMPOSE_FILE=compose.yaml:compose.jazzy.yaml`, `COMPOSE_PROFILES=tripod,box_markers`,
+`BOX_MARKERS_ARGS`, `WALK_KEEPOUT_M=0.15`, and `DDS_INTERFACE=192.168.123.222`, so plain `docker compose`
+uses the Jazzy overlay automatically without `-f` flags (e.g. `docker compose run --rm teleop`,
+`docker compose run --rm gui rviz2 -d /config/driver.rviz`).
+
+`tools/robot/real_pipeline.sh` runs stages 0–3 automatically (preflight, head camera on PC2, cameras +
+`tripod_compress` JPEG publisher + markers + localiser + box from rim stickers, parallel topic check), then
+prompts `yes` before each physical motion step (gantry stand `/wbc/start`, balance `/wbc/activate`, walk to
+batt `go_to_batt.py`, `hands_above_batt`). Add `--plan` to print the commands without running anything.
+
+It names every service it starts with `--no-deps` so a running live `wbc` is never recreated. If `wbc` was
+left running in dry-run mode (`enable_motion=false`), the script detects it and offers to stop and recreate
+it with motion enabled. Stage 7 (pick / carry / place) is not ported yet; the script says so and stops there.
 
 ## Check that the split works
 
@@ -43,41 +53,13 @@ ros2 topic echo /object_detector/batt_pose --once
 ```
 
 If `batt_pose` does not arrive: both laptops need the same `ROS_DOMAIN_ID` (0), an address on
-192.168.123.x, and the tripod images must reach the slave (`ros2 topic hz /tripod_camera/image_raw`
-there). A 1080p frame is about 6 MB; the tripod camera publishes at 10 Hz and the detector takes at
-most 5 per second.
+192.168.123.x, and the compressed tripod images must reach the slave
+(`ros2 topic hz /tripod_camera/image_raw/compressed` there). `tripod_compress` is started automatically
+under the `tripod` profile (and in `real_pipeline.sh` stage 2) to publish JPEG frames at up to 5 Hz
+(~0.25 MB/frame instead of 6 MB raw).
 
 ## Known limits
 
 - The rim stickers need about 40 px in the tripod image: camera 1.3-1.5 m from the box, looking down.
 - With no table marker in view there is no TF `table` -> camera and both poses come in the camera frame.
 - The 5 cm keyboard steps themselves are still only a brief (`TASK_displacement.md`).
-
-## The whole sequence, stage by stage: `tools/robot/real_pipeline.sh`
-
-```
-tools/robot/real_pipeline.sh                 # print the plan, run nothing
-tools/robot/real_pipeline.sh --go            # stage by stage, DRY RUN: nothing moves the robot
-tools/robot/real_pipeline.sh --go --motion   # the same with the walking and arm motion switches on
-```
-
-Enter runs a stage, `s` skips it, `q` quits; everything that starts a controller or moves the robot asks
-for a typed `yes` first. Stages: 0 preflight, 1 head camera, 2 cameras + markers + localiser + box from the
-rim stickers, 3 topic check (including `/object_detector/batt_pose` from the other laptop), 4 `wbc` stand
-and balance, 5 walk to the batt (`go_to_batt.py`), 6 hands above the batt, 7 pick / carry / place, which is
-NOT ported: the script says so and stops there.
-
-It names every service it starts and never recreates a running `wbc`. Checked: syntax and the printed
-plan. Not checked: any `--go` run, on or off the robot.
-
-## JPEG copy of the tripod image for the second laptop
-
-The raw 1080p image (6 MB a frame) does not get through the robot network to the second laptop: on
-2026-11-29 no whole frame arrived. Run this here, next to the camera (stage 2 of `real_pipeline.sh` does it):
-
-```
-docker compose -f compose.yaml -f compose.jazzy.yaml run -d --rm --name tripod_compress shell python3 /ws/tools/robot/image_compress.py
-```
-
-It publishes `/tripod_camera/image_raw/compressed` (JPEG, about 0.25 MB a frame, at most 5 Hz), which the
-detector on the second laptop reads. Stop it with `docker stop tripod_compress`.
