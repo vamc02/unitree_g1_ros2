@@ -86,7 +86,7 @@ object_detector:
     publish_poses: true
     table_frame: table             # poses in this frame if TF table -> camera exists, else in the camera frame
     tf_fallback_latest: true       # no TF at the image stamp (clocks differ): use the latest transform
-    max_reproj_rel: 0.035          # reject a box whose slot corners do not fit a 52.5 x 50.5 cm rectangle
+    max_reproj_rel: 0.035          # reject a box whose slot corners do not fit the 51.6 x 39.6 cm opening
     max_tilt_deg: 15.0             # reject a box pose this far off level in the table frame
     batt_min_iou: 0.5              # reject a batt cuboid whose silhouette overlaps the mask less than this
     crop_pass: false               # second pass on a crop around the box (helps only for a small box in a wide view)
@@ -100,10 +100,12 @@ walk_to_box:                       # g1_navigation walk_to_box_node: localizer p
     cmd_vel_topic: /cmd_vel                        # Twist: x forward, y left (m/s), angular.z ccw (rad/s)
     goal_source: detection         # detection | fixed. Docker: WALK_GOAL_SOURCE in the env file
     goal_topic: /object_detector/box_pose          # PoseStamped; /object_detector/batt_pose walks to the batt
-    fixed_box_pose: [0.95, 1.55, 0.0]              # goal_source fixed: box centre x, y (m), yaw (deg) in the
-                                                   # table frame. PLACEHOLDER: measure it before using it
+    fixed_box_pose: [0.681, 0.241, 0.0]            # goal_source fixed: box centre x, y (m), yaw (deg) in the
+                                                   # table frame. From the marker fit of 2026-11-29 (layout.yaml),
+                                                   # about 1-2 cm; long side (62 cm) along X
     approach: auto                 # side of the box to stand at: auto (the face nearest to the robot) | +x | -x | +y | -y
-    box_half_m: 0.32               # outer half-size of the box (52.5 x 50.5 cm opening + 5 cm walls)
+    box_half_m: 0.32               # outer half-size of the box, taken as a square. The real box is 62 x 50 cm:
+                                   # at a long face the robot stands 7 cm further out (.env lowers standoff_m for it)
     standoff_m: 0.50               # goal: torso_link this far from the box's outer face, looking at its centre
     keepout_m: 0.35                # torso_link is never commanded closer to the box face than this
     table_keepout_m: 0.20          # same for the table outline of layout.yaml; -1.0 = off

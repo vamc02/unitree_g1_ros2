@@ -50,13 +50,13 @@ services:
     <<: *ros
     command: >-
       ros2 run g1_localization aruco_node --ros-args -r __node:=aruco_head
-      --params-file /config/params.yaml
+      --params-file /config/params.yaml -p layout_file:=${LAYOUT_FILE:-/config/layout.yaml}
 
   localizer:
     <<: *ros
     command: >-
       ros2 run g1_localization localizer_node --ros-args -r __node:=localizer
-      --params-file /config/params.yaml
+      --params-file /config/params.yaml -p layout_file:=${LAYOUT_FILE:-/config/layout.yaml}
 
   # ---------------------------------------------------------------- tripod webcam
   tripod_camera:
@@ -75,7 +75,7 @@ services:
     profiles: [tripod]
     command: >-
       ros2 run g1_localization aruco_node --ros-args -r __node:=aruco_tripod
-      --params-file /config/params.yaml
+      --params-file /config/params.yaml -p layout_file:=${LAYOUT_FILE:-/config/layout.yaml}
 
   # ---------------------------------------------------------------- object detection (batt + slot)
   object_detector:
@@ -103,7 +103,7 @@ services:
     profiles: [sim]
     command: >-
       ros2 run g1_localization synthetic_camera --ros-args -r __node:=synthetic_camera
-      --params-file /config/params.yaml
+      --params-file /config/params.yaml -p layout_file:=${LAYOUT_FILE:-/config/layout.yaml}
 
   # ---------------------------------------------------------------- walk to the box (g1_navigation)
   # Profile `walk`: never started by a plain `docker compose up`. walk_to_box only publishes /cmd_vel.
@@ -115,7 +115,7 @@ services:
     profiles: [walk]
     command: >-
       /ws/install/g1_navigation/lib/g1_navigation/walk_to_box_node --ros-args -r __node:=walk_to_box
-      --params-file /config/params.yaml -p goal_source:=${WALK_GOAL_SOURCE:-detection}
+      --params-file /config/params.yaml -p layout_file:=${LAYOUT_FILE:-/config/layout.yaml} -p goal_source:=${WALK_GOAL_SOURCE:-detection}
       -p standoff_m:=${WALK_STANDOFF_M:-0.50} -p keepout_m:=${WALK_KEEPOUT_M:-0.35}
       -p table_keepout_m:=${WALK_TABLE_KEEPOUT_M:-0.20}
 

@@ -42,6 +42,16 @@ def top_corners(left: float, front: float, z: float, s: float) -> np.ndarray:
     return np.array([[left, front + s, z], [left + s, front + s, z], [left + s, front, z], [left, front, z]])
 
 
+def flat_corners(centre, yaw_deg: float, s: float) -> np.ndarray:
+    """Marker lying flat (facing up) anywhere: centre (x, y, z) and the direction of its printed 'up' side,
+    yaw_deg counter-clockwise from +Y seen from above (0 = up side toward +Y, as top_corners)."""
+    h = s / 2
+    c, sn = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+    sq = np.array([[-h, h], [h, h], [h, -h], [-h, -h]])
+    xy = sq @ np.array([[c, sn], [-sn, c]])
+    return np.column_stack([xy + np.asarray(centre[:2], float), np.full(4, float(centre[2]))])
+
+
 @dataclass
 class RobotMarker:
     id: int
@@ -98,8 +108,10 @@ def load_layout(path: str | Path) -> Layout:
             c = front_corners(m["left_mm"] / 1000, m.get("y_mm", 0.0) / 1000, m["top_mm"] / 1000, s)
         elif face == "top":
             c = top_corners(m["left_mm"] / 1000, m["front_mm"] / 1000, m.get("z_mm", 0.0) / 1000, s)
+        elif face == "flat":
+            c = flat_corners([v / 1000 for v in m["centre_mm"]], float(m.get("yaw_deg", 0.0)), s)
         else:
-            raise ValueError(f"marker {mid}: face must be 'front' or 'top', not {face!r}")
+            raise ValueError(f"marker {mid}: face must be 'front', 'top' or 'flat', not {face!r}")
         lay.table[mid] = c
         lay.table_names[mid] = m.get("name", f"T{mid}")
         lay.table_cams[mid] = list(m.get("cameras", ["tripod", "head"]))

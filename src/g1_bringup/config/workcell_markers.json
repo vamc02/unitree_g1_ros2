@@ -1,10 +1,12 @@
 {
-  "note": "Marker set-up of 2026-11-29, measured from 4 photos of the tripod webcam (camera_positions.json view1..view4). Poses are in the frame of the floor marker ID 6 (x, y along its edges, z up from the floor). Spread between the photos: about 1 to 2 cm. Not yet used by the localizer (layout.yaml) or by perception/locate.py.",
+  "note": "Marker set-up of 2026-11-29 from a joint fit over 4 photos of the tripod webcam (camera_positions.json view1..view4): 0.34 px rms, positions repeat to 2-9 mm. Poses in the frame of the floor marker ID 6 (x, y along its edges, z up from the floor). layout.yaml holds the same set-up in the table frame (origin shifted by -750, 290, 556 mm) and is what the nodes read.",
   "dictionary": "DICT_4X4_50",
   "frame": "marker_6",
   "markers": {
     "6": {"size_mm": 144.0, "where": "floor", "xyz_m": [0.0, 0.0, 0.0], "yaw_deg": 0.0},
-    "1": {"size_mm": 144.0, "where": "table top", "xyz_m": [-0.039, 0.954, 0.562], "yaw_deg": 89.0},
-    "0": {"size_mm": 37.0, "where": "top corner of the wooden box", "xyz_m": [0.224, 0.748, 0.712], "yaw_deg": 0.0}
-  }
+    "1": {"size_mm": 144.0, "where": "table top", "xyz_m": [-0.0349, 0.9551, 0.5561], "yaw_deg": 88.95},
+    "0": {"size_mm": 37.0, "where": "top corner of the wooden box", "xyz_m": [0.2147, 0.7552, 0.6896], "yaw_deg": 0.11}
+  },
+  "table_top_above_floor_m": 0.556,
+  "box": {"outer_m": [0.62, 0.50], "opening_m": [0.516, 0.396], "top_above_table_m": 0.134, "centre_xy_m": [-0.069, 0.531], "long_side_along": "x"}
 }

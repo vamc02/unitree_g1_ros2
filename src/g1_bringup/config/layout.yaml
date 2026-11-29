@@ -1,45 +1,37 @@
-# Marker layout -- EDIT THIS after sticking the markers. All lengths in millimetres.
+# Marker layout of the real workcell, 2026-11-29. All lengths in millimetres.
+# (layout_desk.yaml is the earlier placeholder layout; the desk tests still use it through LAYOUT_FILE.)
 #
-# Table frame: origin = top-front-left corner of the LEFT wooden frame (the one in front of the robot)
-#   X -> right along the front top edge, Y -> back toward the robot along the LEFT edge, Z -> up.
-#   The table's left edge is the line from (0,0,0) to (0,depth_mm,0).
+# Measured from 4 photos of the tripod webcam (config/camera_positions.json view1..view4) by a joint fit of
+# all marker corners: 0.34 px rms, marker positions repeat to 2-9 mm between the photos. NOT tape-measured.
 #
-# Measure with a tape AFTER sticking; ~1 mm precision is the goal. size_mm = the BLACK square edge
-# measured on your print (printers scale by ~0.5 %). Every value marked MEASURE is a placeholder.
+# Table frame: Z = 0 on the TOP of the black table the box stands on, Z up.
+#   X and Y are the axes of the floor marker ID 6 (X = its printed right, Y = its printed up).
+#   +Y points from the floor marker toward the box and the table marker; the robot stands on the -Y side
+#   of the box (the floor-marker side) and faces +Y. The box's long side (62 cm) runs along X.
+#   Origin = the table corner at small X and small Y. The table outline below (width along X, depth
+#   along Y) is read off the photos to about 10 cm: MEASURE it before trusting the table keep-out.
 #
-# cameras: which camera uses the marker -- tripod (front webcam) and/or head (robot's D435i).
+# Heights from the fit: table top 556 mm above the floor, box top 134 mm above the table top.
+#
+# Box (tape-measured by the team): opening 516 x 396 mm, outer long side 620 mm, so walls 52 mm and outer
+# short side 500 mm. From the fit and marker 0 (26 mm in from both outer faces, ESTIMATE):
+#   box centre x 681, y 241 mm, long side along X, frame top at z 134 mm.
+#   This is fixed_box_pose in params.yaml. The box overhangs the table edge at y = 0 by about 1 cm.
 
 dictionary: DICT_4X4_50
 
 table:
-  width_mm: 1250        # MEASURE: left outer face -> right outer face of the left frame
-  depth_mm: 1950        # MEASURE: front outer face -> back outer face of the left frame
+  width_mm: 1000        # ESTIMATE from the photos, MEASURE
+  depth_mm: 810         # ESTIMATE from the photos, MEASURE
 
   markers:
-    # ---- TRIPOD markers: upright on vertical surfaces that face the tripod (face: front)
-    #   left_mm: table left edge -> marker's LEFT black edge (along X)
-    #   top_mm:  Z of the marker's TOP black edge; negative = below the table top surface
-    #   y_mm:    Y of the marker surface. On the front face: minus the backing thickness
-    #            (e.g. -3 for 3 mm foam board, -0.5 for plain paper + tape).
-    - {id: 0, name: T0 front-left,  face: front, size_mm: 80.0, left_mm: 120.0, top_mm: -20.0, y_mm: -3.0, cameras: [tripod]}  # MEASURE
-    - {id: 1, name: T1 front-right, face: front, size_mm: 80.0, left_mm: 1030.0, top_mm: -20.0, y_mm: -3.0, cameras: [tripod]} # MEASURE
-    # Back-left flag: small vertical plate on the back-left corner, facing the tripod.
-    #   y_mm: front edge of the table -> front surface of the flag; top_mm: ABOVE the table top
-    - {id: 2, name: T2 back-left flag, face: front, size_mm: 100.0, left_mm: 0.0, top_mm: 140.0, y_mm: 1900.0, cameras: [tripod]} # MEASURE
-
-    # ---- HEAD-CAMERA markers (36 mm, flat on beam tops, printed UP arrow pointing to the robot)
-    # An L-shape: two on the BACK beam + two on the RIGHT beam of the left frame (the long beam that
-    # runs toward the tripod, just left of the robot as the robot sees it). Markers in one straight row
-    # can't fix the tilt about that row; the L does. Place them where the live head view shows them.
-    # Placeholders assume the robot stands near the right end of the left frame (as in the photo).
-    # Beam tops are 50 mm: 36 mm marker + 6 mm white each side = 48 mm; centre it across the beam.
-    #   left_mm:  table left edge -> marker's LEFT black edge (as seen from the tripod side)
-    #   front_mm: table front edge -> marker's FRONT black edge (the edge nearer the tripod)
-    #   z_mm:     backing thickness (0.5 for paper + tape)
-    - {id: 20, name: H0 back beam,   face: top, size_mm: 36.0, left_mm: 832.0,  front_mm: 1907.0, z_mm: 0.5, cameras: [head]} # MEASURE
-    - {id: 21, name: H1 back beam,   face: top, size_mm: 36.0, left_mm: 1032.0, front_mm: 1907.0, z_mm: 0.5, cameras: [head]} # MEASURE
-    - {id: 22, name: H2 right beam,  face: top, size_mm: 36.0, left_mm: 1207.0, front_mm: 1632.0, z_mm: 0.5, cameras: [head]} # MEASURE
-    - {id: 23, name: H3 right beam,  face: top, size_mm: 36.0, left_mm: 1207.0, front_mm: 1382.0, z_mm: 0.5, cameras: [head]} # MEASURE
+    # face: flat = lying flat, facing up. centre_mm = marker centre (x, y, z); yaw_deg = direction of the
+    # printed "up" side, counter-clockwise from +Y seen from above.
+    - {id: 6, name: floor,      face: flat, size_mm: 144.0, centre_mm: [750.0, -290.0, -556.1], yaw_deg: 0.0,   cameras: [tripod, head]}
+    - {id: 1, name: table top,  face: flat, size_mm: 144.0, centre_mm: [715.1, 665.1, 0.0],     yaw_deg: 88.95, cameras: [tripod, head]}
+    # 37 mm sticker on the top of the box, at the corner nearest to marker 1. Small: one marker alone can
+    # flip its tilt; together with the two big ones it is fine (camera pose from all three: 0.5 mm from the fit).
+    - {id: 0, name: box corner, face: flat, size_mm: 37.0,  centre_mm: [964.7, 465.2, 133.5],   yaw_deg: 0.11,  cameras: [tripod, head]}
 
 # Robot's head colour camera relative to torso_link.
 # Mount from the G1 URDF (~/viam-unitree/g1_29dof.urdf, joint d435_joint: 47.6 deg pitched down).

@@ -9,7 +9,7 @@ Frames (metres, right-handed). T_a_b maps b-coordinates into a (p_a = T_a_b @ p_
             z up out of the box, x and y along the edges of the opening
     batt    origin = centre of the batt cuboid, z up, x and y along its edges
 
-Box (short box only): the slot model segments the clear opening, a flat 52.5 x 50.5 cm rectangle at the
+Box (short box only): the slot model segments the clear opening, a flat 51.6 x 39.6 cm rectangle at the
 frame top. Its 4 image corners fix the box pose by PnP (IPPE). The opening is nearly square, so which edge
 is x cannot be told from the image: the pose is only defined up to 90 degree turns about z. canonical_yaw()
 picks one of the four in a reproducible way.
@@ -25,8 +25,8 @@ import math
 import cv2
 import numpy as np
 
-OPENING = (0.525, 0.505)          # clear opening of the short box [m]
-WALL = 0.05                       # timber wall thickness
+OPENING = (0.516, 0.396)          # clear opening of the short box [m], tape-measured 2026-11-29 (outer 0.62 x 0.50)
+WALL = 0.052                      # timber wall thickness
 HEIGHT = 0.13                     # frame top above the floor: 12 cm cavity + 1 cm base board
 BOX_OUTER = (OPENING[0] + 2 * WALL, OPENING[1] + 2 * WALL)
 BATT_SIZE = (0.52, 0.50, 0.12)

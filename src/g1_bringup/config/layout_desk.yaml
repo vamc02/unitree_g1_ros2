@@ -1,0 +1,61 @@
+# Marker layout -- EDIT THIS after sticking the markers. All lengths in millimetres.
+#
+# Table frame: origin = top-front-left corner of the LEFT wooden frame (the one in front of the robot)
+#   X -> right along the front top edge, Y -> back toward the robot along the LEFT edge, Z -> up.
+#   The table's left edge is the line from (0,0,0) to (0,depth_mm,0).
+#
+# Measure with a tape AFTER sticking; ~1 mm precision is the goal. size_mm = the BLACK square edge
+# measured on your print (printers scale by ~0.5 %). Every value marked MEASURE is a placeholder.
+#
+# cameras: which camera uses the marker -- tripod (front webcam) and/or head (robot's D435i).
+
+dictionary: DICT_4X4_50
+
+table:
+  width_mm: 1250        # MEASURE: left outer face -> right outer face of the left frame
+  depth_mm: 1950        # MEASURE: front outer face -> back outer face of the left frame
+
+  markers:
+    # ---- TRIPOD markers: upright on vertical surfaces that face the tripod (face: front)
+    #   left_mm: table left edge -> marker's LEFT black edge (along X)
+    #   top_mm:  Z of the marker's TOP black edge; negative = below the table top surface
+    #   y_mm:    Y of the marker surface. On the front face: minus the backing thickness
+    #            (e.g. -3 for 3 mm foam board, -0.5 for plain paper + tape).
+    - {id: 0, name: T0 front-left,  face: front, size_mm: 80.0, left_mm: 120.0, top_mm: -20.0, y_mm: -3.0, cameras: [tripod]}  # MEASURE
+    - {id: 1, name: T1 front-right, face: front, size_mm: 80.0, left_mm: 1030.0, top_mm: -20.0, y_mm: -3.0, cameras: [tripod]} # MEASURE
+    # Back-left flag: small vertical plate on the back-left corner, facing the tripod.
+    #   y_mm: front edge of the table -> front surface of the flag; top_mm: ABOVE the table top
+    - {id: 2, name: T2 back-left flag, face: front, size_mm: 100.0, left_mm: 0.0, top_mm: 140.0, y_mm: 1900.0, cameras: [tripod]} # MEASURE
+
+    # ---- HEAD-CAMERA markers (36 mm, flat on beam tops, printed UP arrow pointing to the robot)
+    # An L-shape: two on the BACK beam + two on the RIGHT beam of the left frame (the long beam that
+    # runs toward the tripod, just left of the robot as the robot sees it). Markers in one straight row
+    # can't fix the tilt about that row; the L does. Place them where the live head view shows them.
+    # Placeholders assume the robot stands near the right end of the left frame (as in the photo).
+    # Beam tops are 50 mm: 36 mm marker + 6 mm white each side = 48 mm; centre it across the beam.
+    #   left_mm:  table left edge -> marker's LEFT black edge (as seen from the tripod side)
+    #   front_mm: table front edge -> marker's FRONT black edge (the edge nearer the tripod)
+    #   z_mm:     backing thickness (0.5 for paper + tape)
+    - {id: 20, name: H0 back beam,   face: top, size_mm: 36.0, left_mm: 832.0,  front_mm: 1907.0, z_mm: 0.5, cameras: [head]} # MEASURE
+    - {id: 21, name: H1 back beam,   face: top, size_mm: 36.0, left_mm: 1032.0, front_mm: 1907.0, z_mm: 0.5, cameras: [head]} # MEASURE
+    - {id: 22, name: H2 right beam,  face: top, size_mm: 36.0, left_mm: 1207.0, front_mm: 1632.0, z_mm: 0.5, cameras: [head]} # MEASURE
+    - {id: 23, name: H3 right beam,  face: top, size_mm: 36.0, left_mm: 1207.0, front_mm: 1382.0, z_mm: 0.5, cameras: [head]} # MEASURE
+
+# Robot's head colour camera relative to torso_link.
+# Mount from the G1 URDF (~/viam-unitree/g1_29dof.urdf, joint d435_joint: 47.6 deg pitched down).
+# The colour sensor sits ~15 mm beside the RealSense camera_link origin; to check it on the robot:
+#   ros2 run tf2_ros tf2_echo camera_link camera_color_optical_frame
+head_camera:
+  torso_to_camera_link_xyz_m: [0.0576235, 0.01753, 0.41987]
+  torso_to_camera_link_rpy_rad: [0.0, 0.8307767239493009, 0.0]
+  link_to_color_xyz_m: [0.0, 0.015, 0.0]
+
+# Optional: markers ON the robot, seen by the tripod (cross-check / live hand view).
+robot:
+  markers:
+    - id: 10
+      name: R0 chest
+      size_mm: 90.0
+      # torso_link origin seen from the marker CENTRE, in torso axes (x forward, y robot-left, z up)
+      torso_from_marker_mm: [0.0, 0.0, 0.0]   # MEASURE
+      tilt_rpy_deg: [0.0, 0.0, 0.0]
