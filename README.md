@@ -31,6 +31,7 @@ table ──(localizer)──> odom ──(odometry)──> pelvis ──(robot_
 | `g1_object_detection` | `object_detector_node` | Wool batt and box opening (YOLO26s-seg) → `/object_detector/detections`, `/object_detector/box_pose`, `/object_detector/batt_pose`: see its [README](src/g1_object_detection/README.md) |
 | `g1_navigation` | `walk_to_box_node`, `loco_sender_node`, `sim_robot_node`, `walk_desk_test` | Walks the G1 to a stand-off pose in front of the box: see [Walk to the box](#walk-to-the-box). Motion is off by default |
 | `g1_manipulation` | `hands_above_batt_node`, `sim_arm_node`, `arm_desk_test`, `level_press`, `force_map` | After the walk: Enter moves both hands to an approach pose above the batt (`hands_above_batt`, motion off by default), plus force-limited levelling press (`level_press.py`) and 8-point force-map inspection (`force_map.py`) |
+| `g1_wbc` | `wbc_node` | The walking controller of the Isaac Sim pipeline (NVIDIA GR00T Decoupled-WBC policy) for the real G1: `/cmd_vel` + `/arm_sdk` in, `/lowcmd` out. See [Simulation controllers on the real robot](#simulation-controllers-on-the-real-robot). Motion is off by default |
 | `g1_bringup` | `workcell.launch.py` | `config/params.yaml` (every node's parameters), `layout.yaml`, `tripod_intrinsics.yaml` |
 | `third_party/unitree_msgs` | | `unitree_go`, `unitree_hg`, `unitree_api` messages, copied from `~/code/unitree_ros2` (BSD-3) |
 
@@ -79,7 +80,38 @@ docker compose --env-file sim.env down
 
 `synthetic_camera` renders the markers as the head camera would see them from `torso_in_table`. The pose must come back out on `/localizer/robot_pose`: there the orientation is a quaternion, and `torso_in_table` gives yaw in degrees. It runs on loopback (`DDS_INTERFACE=lo`, `ROS_DOMAIN_ID=42`), so it can't reach the robot.
 
+## Simulation controllers on the real robot
+
+The Isaac Sim pipeline (`sim/`, see [sim/README.md](sim/README.md)) walks the G1 with NVIDIA's **GR00T Decoupled-WBC** policy and sets the arm joints directly. This is now the controller of this repo too; Unitree's built-in walking (`loco_sender`) is kept only as an alternative (compose profile `builtin_loco`).
+
+| In the simulation | Here | State |
+|---|---|---|
+| GR00T Decoupled-WBC policy (`isaac/g1_walk.py`), legs + waist at 50 Hz | `g1_wbc` `wbc_node`: `/lowstate` → policy → `/lowcmd` | policy and checksum checked against real-robot data; node never run on the robot |
+| velocity command from the walk controller | `/cmd_vel` from `walk_to_box` → `wbc_node` | desk-tested with the old sender only |
+| arm joint targets (`set_arm_targets`) | `/arm_sdk` messages (from `hands_above_batt`) → `wbc_node` blends them in by their weight | not tested |
+| torso lean / height command | `/wbc/posture` `[height, roll, pitch, yaw]` | not tested |
+| pick, carry and place sequence (`isaac/pick_place.py`) | not ported; the source is in `sim/isaac/` | to do |
+
+**What was checked on the real G1 (2026-11-29).** While NVIDIA's own deployment of this policy held the robot standing, 12 s of `/lowstate` and `/lowcmd` were recorded (`src/g1_wbc/test/g1_wbc_bag.npz`). `src/g1_wbc/test/test_bag.py` shows that:
+- the policy in `g1_wbc/policy.py` reproduces the recorded leg and waist targets to about 0.001 rad,
+- the gains and motor modes are the recorded ones,
+- the `/lowcmd` checksum in `g1_wbc/lowcmd.py` equals the robot's on every checked message.
+
+**What was not checked.** `wbc_node` itself (start ramp, timing, arm blending, damping on a fault) has not run on the robot or in a physics simulator, and nothing walked: the recording is standing only.
+
+**Running it** (first time: robot hanging on the gantry, feet off the ground, one person at the remote):
+
+1. Nothing else may command the motors. Stop NVIDIA's deployment if it runs, and release Unitree's built-in controller (debug mode, L2+R2 on the remote). In this state `/arm_sdk` and `/api/sport/request` have no listener on the robot.
+2. Dry run: `docker compose --profile wbc up wbc`, then `ros2 service call /wbc/start std_srvs/srv/Trigger` and look at `/wbc/lowcmd_intended`.
+3. With motion: `WBC_ENABLE_MOTION=true docker compose --profile wbc up wbc`, then `/wbc/start`. The node ramps from the measured pose to the policy's stance in 3 s, then the policy balances. It refuses to start while another publisher is on `/lowcmd`.
+4. Two steps forward: `ros2 topic pub -r 10 -t 20 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.2}}"`. No `/cmd_vel` for 0.5 s means zero velocity.
+5. `ros2 service call /wbc/stop std_srvs/srv/Trigger` puts every joint in damping. The node does the same by itself when `/lowstate` is older than 0.1 s or the pelvis tilts more than 40°.
+
+`tools/robot/` has the scripts used on 2026-11-29 (topic list of the robot, bag extraction, an `/arm_sdk` raise test). The model files in `src/g1_wbc/models/` are under the NVIDIA Open Model License (text next to them).
+
 ## Walk to the box
+
+With `wbc_node` as the walking controller, `walk_to_box` is unchanged and `wbc` takes the place of `loco_sender` in everything below (`docker compose --profile walk up -d walk_to_box wbc`, `WBC_ENABLE_MOTION` instead of `WALK_ENABLE_MOTION`). The `loco_sender` text describes the alternative with Unitree's built-in walking.
 
 `g1_navigation` brings the robot to a stand-off pose in front of the box, using `/localizer/robot_pose` and the detector's box pose. **It has never run on the real robot.** It was tested only in the closed-loop desk test below.
 

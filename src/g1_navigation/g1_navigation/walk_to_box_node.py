@@ -10,6 +10,8 @@ Subscribes
     <goal_topic>         geometry_msgs/PoseStamped   box pose: origin at the centre of the frame top, z up,
                          x / y along the box edges; any frame TF can bring into the table frame
                          (only with goal_source: detection)
+    ~/stance_goal        geometry_msgs/PoseStamped   an explicit goal pose of the robot (torso_link) in the table
+                         frame, for ~/start_stance (pick_place_batt publishes it while it wants to walk)
 Publishes
     <cmd_vel_topic>      geometry_msgs/Twist   linear.x forward, linear.y to the robot's left [m/s],
                          angular.z counter-clockwise [rad/s], in the robot's own heading frame.
@@ -20,6 +22,8 @@ Publishes
     /diagnostics
 Services
     ~/start   std_srvs/Trigger   begin walking (refused with the reason if a check fails)
+    ~/start_stance  std_srvs/Trigger   begin walking to the latest ~/stance_goal (same checks and stop rules;
+                                       refused if that goal is stale or inside a keep-out zone)
     ~/stop    std_srvs/Trigger   zero command now; always accepted
 """
 
@@ -102,12 +106,14 @@ class WalkToBoxNode(Node):
         self.create_subscription(DiagnosticArray, "/diagnostics", self.on_diag, 10)
         if self.goal_source == "detection":
             self.create_subscription(PoseStamped, goal_topic, self.on_box, 10)
+        self.create_subscription(PoseStamped, "~/stance_goal", self.on_stance, 10)
         self.pub_cmd = self.create_publisher(Twist, cmd_topic, 10)
         self.pub_intended = self.create_publisher(Twist, "~/cmd_vel_intended", 10)
         self.pub_goal = self.create_publisher(PoseStamped, "~/goal_pose", 10)
         self.pub_state = self.create_publisher(String, "~/state", 10)
         self.pub_diag = self.create_publisher(DiagnosticArray, "/diagnostics", 10)
         self.create_service(Trigger, "~/start", self.on_start)
+        self.create_service(Trigger, "~/start_stance", self.on_start_stance)
         self.create_service(Trigger, "~/stop", self.on_stop)
         self.create_timer(1.0 / rate, self.on_timer)
         self.create_timer(1.0, self.publish_diagnostics)
@@ -136,6 +142,13 @@ class WalkToBoxNode(Node):
                                     throttle_duration_sec=5.0)
             return
         self.ctrl.set_pose(time.monotonic(), msg.pose.position.x, msg.pose.position.y, yaw_of(msg.pose.orientation))
+
+    def on_stance(self, msg: PoseStamped) -> None:
+        if msg.header.frame_id != self.table_frame:
+            self.get_logger().error(f"stance goal is in {msg.header.frame_id!r}, expected {self.table_frame!r}",
+                                    throttle_duration_sec=5.0)
+            return
+        self.ctrl.set_stance(time.monotonic(), msg.pose.position.x, msg.pose.position.y, yaw_of(msg.pose.orientation))
 
     def on_diag(self, msg: DiagnosticArray) -> None:
         for st in msg.status:
@@ -181,6 +194,15 @@ class WalkToBoxNode(Node):
         res.success, res.message = self.ctrl.start(time.monotonic())
         if res.success:
             self.get_logger().info(res.message)
+        else:
+            self.get_logger().warn(res.message)
+        return res
+
+    def on_start_stance(self, _req, res):
+        self._fixed_box()
+        res.success, res.message = self.ctrl.start(time.monotonic(), stance=True)
+        if res.success:
+            self.get_logger().info("stance goal: " + res.message)
         else:
             self.get_logger().warn(res.message)
         return res
@@ -238,7 +260,7 @@ class WalkToBoxNode(Node):
     def _summary(self, out: Output) -> dict:
         r3 = lambda v: None if v is None else round(v, 3)      # noqa: E731
         pose = self.ctrl.pose
-        return {"state": out.state, "reason": out.reason, "not_ready": out.not_ready,
+        return {"state": out.state, "mode": out.mode, "reason": out.reason, "not_ready": out.not_ready,
                 "cmd": [round(v, 3) for v in out.cmd], "intended": [round(v, 3) for v in out.intended],
                 "pose": None if pose is None else [round(pose[0], 3), round(pose[1], 3), round(math.degrees(pose[2]), 1)],
                 "goal": None if out.goal is None else [round(out.goal[0], 3), round(out.goal[1], 3),

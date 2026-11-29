@@ -4,7 +4,7 @@
 #   docker compose up                                      # robot (+ tripod if COMPOSE_PROFILES has tripod)
 #   docker compose --env-file sim.env up                   # desk test, no robot, no webcam
 #   docker compose --profile detection up object_detector  # the YOLO26 node (GPU image)
-#   docker compose --profile walk up walk_to_box loco_sender   # walk to the box (README: Walk to the box)
+#   docker compose --profile walk up walk_to_box wbc       # walk to the box with the Isaac Sim controller (README)
 #   docker compose --profile arm run --rm hands_above_batt     # hands above the batt (README: Hands above the batt)
 #   docker compose logs -f localizer                       # one node's output
 #   docker compose restart aruco_head                      # after editing src/g1_bringup/config/*
@@ -107,7 +107,7 @@ services:
 
   # ---------------------------------------------------------------- walk to the box (g1_navigation)
   # Profile `walk`: never started by a plain `docker compose up`. walk_to_box only publishes /cmd_vel.
-  # loco_sender is the only service that can move the robot, and only with WALK_ENABLE_MOTION=true.
+  # wbc is the service that moves the robot, and only with WBC_ENABLE_MOTION=true.
   # Both are run directly (not through `ros2 run`), so `docker compose stop` reaches the node and it
   # sends a zero command before it exits.
   walk_to_box:
@@ -119,9 +119,23 @@ services:
       -p standoff_m:=${WALK_STANDOFF_M:-0.50} -p keepout_m:=${WALK_KEEPOUT_M:-0.35}
       -p table_keepout_m:=${WALK_TABLE_KEEPOUT_M:-0.20}
 
+  # The walking controller of the Isaac Sim pipeline (GR00T Decoupled-WBC policy, package g1_wbc). It takes
+  # /cmd_vel from walk_to_box and arm targets from /arm_sdk and commands all 29 motors on /lowcmd, so
+  # Unitree's built-in controller must be released first (README: Walking controller). Only with
+  # WBC_ENABLE_MOTION=true; otherwise it publishes /wbc/lowcmd_intended. Start it with /wbc/start.
+  wbc:
+    <<: *ros
+    profiles: [walk, wbc]
+    stop_grace_period: 5s
+    command: >-
+      /ws/install/g1_wbc/lib/g1_wbc/wbc_node --ros-args -r __node:=wbc
+      -p enable_motion:=${WBC_ENABLE_MOTION:-false}
+
+  # Alternative to wbc, not started by the walk profile: Unitree's built-in walking (velocity requests).
+  # It only works while the built-in controller is active, so never together with wbc.
   loco_sender:
     <<: *ros
-    profiles: [walk]
+    profiles: [builtin_loco, walk_sim]
     command: >-
       /ws/install/g1_navigation/lib/g1_navigation/loco_sender_node --ros-args -r __node:=loco_sender
       --params-file /config/params.yaml -p enable_motion:=${WALK_ENABLE_MOTION:-false}

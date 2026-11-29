@@ -12,6 +12,11 @@ State machine:  IDLE --start()--> WALKING --in tolerance--> SETTLING --still in 
                                      ^-- worse than the redo tolerance, retries left --'
                 any state --stop() / a failed check--> STOPPED (reason)        start() is needed to walk again
 The command is zero in every state except WALKING.
+
+Second goal kind, "stance" (used by g1_manipulation's pick_place_batt): an explicit pose (x, y, yaw) given
+with set_stance() and walked to with start(stance=True). Same controller, limits, keep-out zones and stop
+rules; the robot keeps the goal heading all the way (no face_box turn), and the checks that belong to the
+detected box (its age, its shift) are skipped. A stance goal inside a keep-out zone is refused.
 """
 
 from __future__ import annotations
@@ -147,6 +152,7 @@ class Output:
     fix_age: float | None = None                    # s since the localizer's last marker fix (None = unknown)
     clearance: float | None = None                  # m from the robot origin to the box's outer face
     retries: int = 0
+    mode: str = "box"                               # box (stand-off in front of the box) | stance (explicit pose)
 
 
 class WalkToBox:
@@ -161,6 +167,9 @@ class WalkToBox:
         self.box: tuple[float, float, float] | None = None
         self.t_box = -1e9
         self.box_fixed = False
+        self.stance: tuple[float, float, float] | None = None     # explicit goal pose, see set_stance()
+        self.t_stance = -1e9
+        self.mode = "box"             # goal kind of the walk in progress / of the last walk
         self.state, self.reason = IDLE, ""
         self.goal: tuple[float, float, float] | None = None       # latched while WALKING / SETTLING
         self.goal_box: tuple[float, float, float] | None = None
@@ -197,6 +206,10 @@ class WalkToBox:
         """Box centre and yaw in the table frame. fixed=True: from configuration, never stale."""
         self.box, self.t_box, self.box_fixed = (x, y, yaw), t, fixed
 
+    def set_stance(self, t: float, x: float, y: float, yaw: float) -> None:
+        """An explicit goal pose in the table frame; walked to by start(t, stance=True) while it is fresh."""
+        self.stance, self.t_stance = (x, y, wrap(yaw)), t
+
     def fix_age(self, t: float) -> float | None:
         if self.fix_reported is None or t - self.t_fix_report > self.p.diag_timeout_s:
             return None
@@ -204,13 +217,23 @@ class WalkToBox:
 
     # ------------------------------------------------------------------ commands from the operator
 
-    def start(self, t: float) -> tuple[bool, str]:
+    def start(self, t: float, stance: bool = False) -> tuple[bool, str]:
+        mode = "stance" if stance else "box"
         if self.state in (WALKING, SETTLING):
+            if mode != self.mode:
+                return False, f"not started: busy walking to a {self.mode} goal (stop first)"
             return True, "already walking"
-        goal, side = self._plan()
-        why = self._problem(t, goal, starting=True)
+        if stance:
+            if self.stance is None or t - self.t_stance > self.p.goal_max_age_s:
+                age = "none received" if self.stance is None else f"last one {t - self.t_stance:.1f} s ago"
+                return False, f"not started: no_goal: no fresh stance goal ({age}, limit {self.p.goal_max_age_s:.1f} s)"
+            goal, side = self.stance, None
+        else:
+            goal, side = self._plan()
+        why = self._problem(t, goal, starting=True, mode=mode)
         if why:
             return False, f"not started: {why}"
+        self.mode = mode
         self.goal, self.side, self.goal_box = goal, side, self.box
         self.state, self.reason = WALKING, ""
         self.t_start, self.retries, self.cmd = t, 0, ZERO
@@ -237,12 +260,12 @@ class WalkToBox:
             self.blind_cmd += math.hypot(self.cmd[0], self.cmd[1]) * dt
 
         active = self.state in (WALKING, SETTLING)
-        if active and p.track_goal and self.box is not None and self.side is not None:
+        if active and p.track_goal and self.mode == "box" and self.box is not None and self.side is not None:
             self.goal = make_goal(self.box, choose_side_near(self.box, self.side), p, self._other_zones())
         goal = self.goal if active else self._plan()[0]
         why = self._problem(t, goal, starting=False)
         out = Output(state=self.state, reason=self.reason, not_ready=why, goal=goal, fix_age=fa,
-                     retries=self.retries)
+                     retries=self.retries, mode=self.mode if active or self.state == ARRIVED else "box")
         pose_ok = self.pose is not None and t - self.t_pose <= p.pose_timeout_s
         raw = ZERO
         gyaw_err = 0.0
@@ -298,10 +321,13 @@ class WalkToBox:
         side = choose_side(self.box, self.pose[:2], self.p.approach)
         return make_goal(self.box, side, self.p, self._other_zones()), side
 
-    def _problem(self, t: float, goal, starting: bool) -> str:
+    def _problem(self, t: float, goal, starting: bool, mode: str | None = None) -> str:
         """The first failed check, as a short word plus detail; "" if the robot may walk."""
         p = self.p
         active = self.state in (WALKING, SETTLING)
+        if mode is None:
+            mode = self.mode if active else "box"
+        stance = mode == "stance"
         if self.pose is None or t - self.t_pose > p.pose_timeout_s:
             return "pose_stale: no robot pose from the localizer"
         if self.jump and active:
@@ -311,13 +337,20 @@ class WalkToBox:
             return "fix_unknown: the localizer reports no marker fix (or its diagnostics are missing)"
         if fa > p.fix_stop_after_s:
             return f"fix_stale: last marker fix {fa:.1f} s ago (limit {p.fix_stop_after_s:.1f} s)"
-        if self.box is None:
+        if self.box is None and not stance:
             return "no_goal: no box pose yet"
-        if not self.box_fixed and (starting or p.track_goal) and t - self.t_box > p.goal_max_age_s:
+        if not stance and not self.box_fixed and (starting or p.track_goal) and t - self.t_box > p.goal_max_age_s:
             return f"goal_stale: last box pose {t - self.t_box:.1f} s ago (limit {p.goal_max_age_s:.1f} s)"
         if goal is None:
             return "no_goal: no stand-off pose outside the keep-out zones"
-        if active and self.goal_box is not None and not p.track_goal:
+        if stance and starting:
+            box_zone = [(self._box_rect(self.box), p.keepout_m)] if self.box is not None else []
+            names = ("box", "table") if box_zone else ("table",)
+            for (zone, keep), name in zip(box_zone + self._other_zones(), names):
+                d = zone.distance(goal[0], goal[1])[0]
+                if d < keep:
+                    return f"stance_in_keepout: the stance goal is {d:.2f} m from the {name} (limit {keep:.2f} m)"
+        if active and not stance and self.goal_box is not None and not p.track_goal:
             shift = math.hypot(self.box[0] - self.goal_box[0], self.box[1] - self.goal_box[1])
             if shift > p.goal_shift_stop_m:
                 return f"goal_moved: the box is now detected {shift:.2f} m from where the walk started with"
@@ -348,7 +381,8 @@ class WalkToBox:
         ex, ey = goal[0] - x, goal[1] - y
         dist = math.hypot(ex, ey)
         box = self.goal_box or self.box
-        if p.heading_mode == "face_box" and dist >= p.face_box_beyond_m and box is not None:
+        stance = self.state in (WALKING, SETTLING) and self.mode == "stance"
+        if not stance and p.heading_mode == "face_box" and dist >= p.face_box_beyond_m and box is not None:
             yaw_des = math.atan2(box[1] - y, box[0] - x)
         else:
             yaw_des = goal[2]

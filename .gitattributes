@@ -1,0 +1,23 @@
+# Everything in this repo is built and run inside Linux containers, so text files are LF in every
+# checkout, also on Windows with core.autocrlf=true (a CRLF entrypoint.sh fails with "bad interpreter").
+* text=auto eol=lf
+
+# Windows-only helpers keep CRLF.
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary files: never converted or diffed as text.
+*.pt binary
+*.pth binary
+*.onnx binary
+*.engine binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.pdf binary
+*.npy binary
+*.npz binary
+*.zip binary
+*.tar binary
+*.gz binary

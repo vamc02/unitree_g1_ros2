@@ -27,7 +27,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # OpenCV >= 4.7 with contrib for cv2.aruco.ArucoDetector (Jammy's python3-opencv is 4.5).
 # numpy stays on 1.x: rclpy and the ROS message packages on Humble are built against it.
-RUN pip3 install --no-cache-dir "numpy==1.26.4" "opencv-contrib-python-headless==4.10.0.84"
+# onnxruntime: the GR00T walking policy of g1_wbc.
+RUN pip3 install --no-cache-dir "numpy==1.26.4" "opencv-contrib-python-headless==4.10.0.84" "onnxruntime==1.19.2"
 
 WORKDIR /ws
 # Unitree message packages first: they change rarely and take the longest to build.

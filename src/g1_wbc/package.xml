@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>g1_wbc</name>
+  <version>0.1.0</version>
+  <description>The walking controller of the Isaac Sim pipeline (NVIDIA GR00T Decoupled-WBC policy) for the real G1: /lowstate + /cmd_vel + /arm_sdk in, /lowcmd out.</description>
+  <maintainer email="vamsiatkrishna@gmail.com">vamsi</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>unitree_hg</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

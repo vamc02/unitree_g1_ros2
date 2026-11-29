@@ -362,3 +362,51 @@ def test_sender_clamp():
     assert loco.clamp_velocity(1.0, -1.0, 2.0, 0.3, 0.2, 0.5) == (0.3, -0.2, 0.5)
     assert loco.clamp_velocity(float("nan"), 0.1, 0.0, 0.3, 0.2, 0.5) == (0.0, 0.0, 0.0)
     assert loco.clamp_velocity(0.1, float("inf"), 0.0, 0.3, 0.2, 0.5) == (0.0, 0.0, 0.0)
+
+
+# ---------------------------------------------------------------- stance goals (pick_place_batt)
+
+def test_stance_goal_is_reached_with_the_goal_heading_all_the_way():
+    sim = Sim((1.85, 2.75, math.radians(-85)), table=None)
+    goal = (1.92, 2.07, math.radians(-77.5))                     # beside the box, not a stand-off in front of it
+    sim.c.set_stance(sim.t, *goal)
+    ok, msg = sim.c.start(sim.t, stance=True)
+    assert ok, msg
+    worst_yaw = 0.0
+    for _ in range(int(40 / DT)):
+        out = sim.tick()
+        worst_yaw = max(worst_yaw, abs(wrap(sim.pose[2] - goal[2])))
+        if out.state in (ARRIVED, STOPPED):
+            break
+    assert out.state == ARRIVED and out.mode == "stance", out
+    assert math.hypot(sim.pose[0] - goal[0], sim.pose[1] - goal[1]) < 0.08
+    assert abs(wrap(sim.pose[2] - goal[2])) < math.radians(6.0)
+    assert worst_yaw < math.radians(9.0)                          # never turned to face the box on the way
+
+
+def test_stance_goal_needs_no_box_pose_but_must_be_fresh():
+    sim = Sim((1.85, 2.75, math.radians(-85)), box=None, table=None)
+    ok, msg = sim.c.start(sim.t, stance=True)
+    assert not ok and "no fresh stance goal" in msg
+    sim.c.set_stance(sim.t, 1.85, 2.40, math.radians(-85))
+    sim.run(sim.c.p.goal_max_age_s + 1.0)
+    ok, msg = sim.c.start(sim.t, stance=True)
+    assert not ok and "no fresh stance goal" in msg
+    sim.c.set_stance(sim.t, 1.85, 2.40, math.radians(-85))
+    assert sim.c.start(sim.t, stance=True)[0]
+    assert sim.run_until((ARRIVED, STOPPED), 40.0).state == ARRIVED
+    assert sim.c.start(sim.t)[0] is False                         # the box walk still needs its box pose
+
+
+def test_stance_goal_inside_the_keepout_is_refused_and_stop_rules_still_apply():
+    sim = Sim((0.95, 2.6, math.radians(-90)), table=None)
+    sim.c.set_stance(sim.t, 0.95, 1.55 + 0.32 + 0.20, math.radians(-90))     # 0.20 m from the face, keep-out 0.35
+    ok, msg = sim.c.start(sim.t, stance=True)
+    assert not ok and "stance_in_keepout" in msg
+    sim.c.set_stance(sim.t, 0.95, 2.30, math.radians(-90))
+    assert sim.c.start(sim.t, stance=True)[0]
+    sim.run(0.5)
+    assert sim.c.start(sim.t)[0] is False                         # a box walk is not started over a stance walk
+    sim.feed_pose = False                                         # the localizer goes silent
+    out = sim.run_until((STOPPED,), 5.0)
+    assert out.state == STOPPED and out.reason.startswith("pose_stale") and out.cmd == (0.0, 0.0, 0.0)
