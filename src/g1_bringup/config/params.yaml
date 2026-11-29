@@ -70,7 +70,8 @@ box_markers:                       # g1_localization box_marker_node: rim sticke
     camera_frame: head_camera_color_optical_frame  # tripod: tripod_camera_optical_frame
     table_frame: table                 # pose in this frame when TF to the camera exists, else in the camera frame
     min_markers: 2                     # one 40 mm sticker alone can flip its tilt
-    max_reprojection_px: 2.0
+    max_reprojection_px: 3.0           # the tripod webcam shrinks the black squares by 4-6 %: about 1.5 px at
+                                       # every corner with a correct pose (measured on 3 pictures, pose 1 mm off)
     max_tilt_deg: 15.0                 # table frame only: a box tilted more than this is a wrong solution
     level_in_table: true               # table frame: pure yaw, as /object_detector/box_pose
     hold_last_pose: false              # true: repeat the last table-frame pose while the stickers are hidden

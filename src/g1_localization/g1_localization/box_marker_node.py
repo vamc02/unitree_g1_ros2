@@ -53,7 +53,7 @@ class BoxMarkerNode(Node):
         self.camera_frame = p("camera_frame", "").value          # '' -> the image's header.frame_id
         self.table_frame = p("table_frame", "table").value
         self.min_markers = int(p("min_markers", 2).value)
-        self.max_rms = p("max_reprojection_px", 2.0).value
+        self.max_rms = p("max_reprojection_px", 3.0).value   # soft images shrink the squares: ~1.5 px at a good pose
         self.max_tilt = p("max_tilt_deg", 15.0).value            # in the table frame: more = a flipped solution
         self.level = p("level_in_table", True).value
         self.tf_fallback_latest = p("tf_fallback_latest", True).value
