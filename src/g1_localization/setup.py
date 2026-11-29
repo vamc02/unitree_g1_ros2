@@ -21,6 +21,7 @@ setup(
         "console_scripts": [
             "aruco_node = g1_localization.aruco_node:main",
             "localizer_node = g1_localization.localizer_node:main",
+            "box_marker_node = g1_localization.box_marker_node:main",
             "synthetic_camera = g1_localization.synthetic_camera_node:main",
         ],
     },

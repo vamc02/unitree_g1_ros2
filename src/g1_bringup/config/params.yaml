@@ -62,6 +62,22 @@ aruco_head:                        # g1_localization aruco_node: H0-H3 -> head c
     max_reprojection_px: 2.0
     publish_debug_image: true
 
+box_markers:                       # g1_localization box_marker_node: rim stickers -> box pose and boundary
+  ros__parameters:
+    layout_file: /config/layout.yaml               # section `box:`
+    image_topic: /camera/color/image_raw           # head camera. Tripod: /tripod_camera/image_raw
+    camera_info_topic: /camera/color/camera_info   # tripod: /tripod_camera/camera_info
+    camera_frame: head_camera_color_optical_frame  # tripod: tripod_camera_optical_frame
+    table_frame: table                 # pose in this frame when TF to the camera exists, else in the camera frame
+    min_markers: 2                     # one 40 mm sticker alone can flip its tilt
+    max_reprojection_px: 2.0
+    max_tilt_deg: 15.0                 # table frame only: a box tilted more than this is a wrong solution
+    level_in_table: true               # table frame: pure yaw, as /object_detector/box_pose
+    hold_last_pose: false              # true: repeat the last table-frame pose while the stickers are hidden
+    publish_debug_image: true          # ~/debug_image: opening (yellow) and outer outline (green)
+    # To use it: walk_to_box goal_topic and hands_above_batt box_pose_topic -> /box_markers/box_pose
+    # (walk_to_box also needs goal_source: detection; Docker: WALK_GOAL_SOURCE and BOX_POSE_TOPIC).
+
 localizer:                         # g1_localization localizer_node: TF table -> odom
   ros__parameters:
     layout_file: /config/layout.yaml

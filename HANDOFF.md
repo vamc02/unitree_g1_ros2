@@ -62,8 +62,13 @@ Work in this order and stop after each step until a person has watched it on the
 
 ## The workcell as measured (layout.yaml)
 
-- Markers (DICT_4X4_50): ID 6 (144 mm) on the floor, ID 1 (144 mm) on the black table, ID 0 (37 mm) on a
-  top corner of the box. Joint fit over 4 photos: 0.34 px rms; the repo's own solver gives the camera pose
+- Markers (DICT_4X4_50): ID 6 (144 mm) on the floor, ID 1 (144 mm) on the black table, IDs 0 and 30-34 (40 mm,
+  six stickers on the box rim: four corners and both long-side middles; 30-34 placed from phone photos).
+  The box can be moved, so the rim stickers are in the `box:` section of `layout.yaml` (box frame) and no
+  longer table markers; `box_markers` (`g1_localization`, compose profile `box_markers`) turns them into
+  `/box_markers/box_pose`, `~/opening` and `~/outer`. Checked on phone photos and unit tests only, not on the
+  robot. `BOX_POSE_TOPIC=/box_markers/box_pose` with `WALK_GOAL_SOURCE=detection` makes `walk_to_box` use it.
+  Joint fit over 4 photos: 0.34 px rms; the repo's own solver gives the camera pose
   within 1 cm of the fit on each photo.
 - Table top 0.556 m above the floor; box top 0.134 m above the table.
 - Box, tape-measured: opening 51.6 x 39.6 cm, outer long side 62 cm (outer short side about 50 cm).

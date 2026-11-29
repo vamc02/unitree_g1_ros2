@@ -32,6 +32,7 @@ services:
   lidar_restamp: *jazzy
   aruco_head: *jazzy
   localizer: *jazzy
+  box_markers: *jazzy
   tripod_camera: *jazzy
   tripod_percipio: *jazzy
   wbc: *jazzy

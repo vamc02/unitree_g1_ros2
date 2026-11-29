@@ -66,6 +66,16 @@ services:
       ros2 run g1_localization localizer_node --ros-args -r __node:=localizer
       --params-file /config/params.yaml -p layout_file:=${LAYOUT_FILE:-/config/layout.yaml}
 
+  # The box from the stickers on its rim (layout.yaml `box:`): /box_markers/box_pose, ~/opening, ~/outer.
+  # Head camera by default; BOX_MARKERS_ARGS overrides, e.g. for the tripod:
+  #   BOX_MARKERS_ARGS="-p image_topic:=/tripod_camera/image_raw -p camera_info_topic:=/tripod_camera/camera_info -p camera_frame:=tripod_camera_optical_frame"
+  box_markers:
+    <<: *ros
+    profiles: [box_markers]
+    command: >-
+      ros2 run g1_localization box_marker_node --ros-args -r __node:=box_markers
+      --params-file /config/params.yaml -p layout_file:=${LAYOUT_FILE:-/config/layout.yaml} ${BOX_MARKERS_ARGS:-}
+
   # ---------------------------------------------------------------- tripod webcam
   tripod_camera:
     <<: *ros
@@ -139,7 +149,7 @@ services:
     profiles: [walk]
     command: >-
       /ws/install/g1_navigation/lib/g1_navigation/walk_to_box_node --ros-args -r __node:=walk_to_box
-      --params-file /config/params.yaml -p layout_file:=${LAYOUT_FILE:-/config/layout.yaml} -p goal_source:=${WALK_GOAL_SOURCE:-detection}
+      --params-file /config/params.yaml -p layout_file:=${LAYOUT_FILE:-/config/layout.yaml} -p goal_source:=${WALK_GOAL_SOURCE:-detection} -p goal_topic:=${BOX_POSE_TOPIC:-/object_detector/box_pose}
       -p standoff_m:=${WALK_STANDOFF_M:-0.50} -p keepout_m:=${WALK_KEEPOUT_M:-0.35}
       -p table_keepout_m:=${WALK_TABLE_KEEPOUT_M:-0.20} -p enable_motion:=${WALK_ENABLE_MOTION:-false}
 
