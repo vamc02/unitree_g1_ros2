@@ -1,15 +1,11 @@
 #!/usr/bin/env python3
-"""Publish a walk_to_box stance goal in front of a floor marker of layout.yaml, facing the marker's printed up.
+"""Publish a walk_to_box stance goal at a flat marker of layout.yaml.
 
-    ros2 run ... (inside the shell container):
-    python3 /ws/tools/robot/stance_at_marker.py --id 6 --standoff 0.6        # keeps publishing at 2 Hz
-    ros2 service call /walk_to_box/start_stance std_srvs/srv/Trigger          # then walk (dry run unless enabled)
+    python3 /ws/tools/robot/stance_at_marker.py --id 6 --standoff 0.0              # on marker 6, facing its up
+    ros2 service call /walk_to_box/start_stance std_srvs/srv/Trigger              # then walk
 
-Goal (torso_link in the table frame): the marker centre moved back by --standoff along the marker's printed
-"up" direction, heading = that direction. With marker 6 (yaw 0, printed up = +Y = toward the box) the robot
-ends up standoff metres in front of the marker, facing it and the box. The head camera (47.6 deg down) sees
-the floor from about 0.5 m ahead, so a standoff of 0.6 m keeps the marker in view at the goal.
-The goal is re-published so walk_to_box always has a fresh one (it refuses goals older than 5 s).
+Heading = the marker's printed "up" direction, goal = the marker centre moved back by --standoff along it.
+The goal is re-published at 2 Hz, because walk_to_box refuses goals older than 5 s.
 """
 import argparse
 import math
@@ -19,15 +15,18 @@ import yaml
 from geometry_msgs.msg import PoseStamped
 
 
-def stance(layout_file: str, marker_id: int, standoff: float) -> tuple[float, float, float]:
+def flat_marker(layout_file: str, marker_id: int) -> tuple[float, float, float]:
+    """(x, y) of the centre (m) and the printed-up heading (rad, table frame) of a flat layout marker."""
     markers = yaml.safe_load(open(layout_file))["table"]["markers"]
     m = next((m for m in markers if m["id"] == marker_id), None)
     if m is None:
         raise SystemExit(f"marker {marker_id} is not in {layout_file}")
     if m.get("face") != "flat":
         raise SystemExit(f"marker {marker_id} is not a flat (floor/table) marker")
-    cx, cy = m["centre_mm"][0] / 1000.0, m["centre_mm"][1] / 1000.0
-    heading = math.pi / 2 + math.radians(m.get("yaw_deg", 0.0))   # printed up; yaw 0 = +Y
+    return m["centre_mm"][0] / 1000.0, m["centre_mm"][1] / 1000.0, math.pi / 2 + math.radians(m.get("yaw_deg", 0.0))
+
+
+def stance(cx: float, cy: float, heading: float, standoff: float) -> tuple[float, float, float]:
     return cx - standoff * math.cos(heading), cy - standoff * math.sin(heading), heading
 
 
@@ -39,10 +38,11 @@ def main() -> None:
     ap.add_argument("--topic", default="/walk_to_box/stance_goal")
     ap.add_argument("--frame", default="table")
     args = ap.parse_args()
-    x, y, yaw = stance(args.layout, args.id, args.standoff)
+    cx, cy, up = flat_marker(args.layout, args.id)
 
     rclpy.init()
     node = rclpy.create_node("stance_at_marker")
+    x, y, yaw = stance(cx, cy, up, args.standoff)
     pub = node.create_publisher(PoseStamped, args.topic, 10)
     node.get_logger().info(f"stance goal {args.standoff:.2f} m before marker {args.id}: "
                            f"x {x:.3f} y {y:.3f} m, yaw {math.degrees(yaw):.1f} deg ({args.frame}) on {args.topic}")

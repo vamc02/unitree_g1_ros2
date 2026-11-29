@@ -44,6 +44,7 @@ services:
   hands_above_batt: *jazzy
   sim_arm: *jazzy
   shell: *jazzy
+  teleop: *jazzy
 
   # A shell that can open windows (rviz2, rqt_image_view) on this desktop over X11 (Xwayland
   # included). Needs `xhost +local:` on the host first, so the container's root may use the display.
