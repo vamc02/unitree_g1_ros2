@@ -1,0 +1,35 @@
+# SLAVE laptop (branch displacement_slave): ONLY the object detector. Nothing else from this repo may run on
+# this laptop while the master laptop runs the rest: a second /tf, /joint_states or /odom on the robot
+# network would fight the ones from the master. .env on this branch sets COMPOSE_FILE to this file, so a
+# plain `docker compose up` starts the detector and nothing more. See SLAVE.md.
+#
+#   wsl-docker compose build        # after code changes (the code is baked into the image)
+#   wsl-docker compose up           # start the detector
+#   wsl-docker compose logs -f      # its output
+#   wsl-docker compose down
+services:
+  object_detector:
+    image: unitree_g1_ros2:detection
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: detection
+    network_mode: host          # DDS discovery with the master laptop and the robot
+    ipc: host
+    init: true
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      DDS_INTERFACE: ${DDS_INTERFACE:-192.168.123.99}
+      DDS_PEERS: ${DDS_PEERS:-}
+    volumes:
+      - ./src/g1_bringup/config:/config:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    command: >-
+      ros2 run g1_object_detection object_detector_node --ros-args -r __node:=object_detector
+      --params-file /config/params.yaml

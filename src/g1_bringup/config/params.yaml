@@ -104,8 +104,10 @@ object_detector:
     confidences: [0.4, 0.5]        # per class, same order as classes
     device: cuda:0
     max_rate: 5.0
-    publish_debug_image: true
+    publish_debug_image: false     # SLAVE: a 1080p debug image is 6 MB a frame; keep it off the robot network
     # box / batt poses (~/box_pose, ~/batt_pose; short box only). Need camera_info and, for the table frame, TF.
+    box_pose_topic: /box_markers/box_pose   # SLAVE: box pose from the rim stickers (box_markers on the master laptop)
+    box_pose_max_age: 1.0          # older than this: fall back to the box pose from the slot mask
     camera_info_topic: ""          # "" = <image_topic namespace>/camera_info
     publish_poses: true
     table_frame: table             # poses in this frame if TF table -> camera exists, else in the camera frame
