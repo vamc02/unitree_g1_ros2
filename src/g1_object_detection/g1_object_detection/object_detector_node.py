@@ -41,7 +41,7 @@ from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
-from sensor_msgs.msg import CameraInfo, Image
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 from std_msgs.msg import String
 from vision_msgs.msg import Detection2D, Detection2DArray, ObjectHypothesisWithPose
 
@@ -120,7 +120,14 @@ class ObjectDetectorNode(Node):
         if self.ext_topic:
             self.create_subscription(PoseStamped, self.ext_topic, self.on_box_pose, 10)
         self.create_subscription(CameraInfo, info_topic, self.on_info, qos_profile_sensor_data)
-        self.create_subscription(Image, image_topic, self.on_image, qos_profile_sensor_data)
+        # image_compressed: take JPEG frames from <image_topic>/compressed (sensor_msgs/CompressedImage)
+        # instead of raw ones. A raw 1080p frame is 6 MB; across the robot network (about 100 Mbit/s were
+        # measured) such frames never arrive whole.
+        if p("image_compressed", False).value:
+            image_topic = image_topic.rstrip("/") + "/compressed"
+            self.create_subscription(CompressedImage, image_topic, self.on_compressed, qos_profile_sensor_data)
+        else:
+            self.create_subscription(Image, image_topic, self.on_image, qos_profile_sensor_data)
         self.pub = self.create_publisher(Detection2DArray, "~/detections", 10)
         self.pub_details = self.create_publisher(String, "~/details", 10)
         self.pub_box = self.create_publisher(PoseStamped, "~/box_pose", 10)
@@ -176,6 +183,16 @@ class ObjectDetectorNode(Node):
             except TransformException:
                 pass
         return None, "none"
+
+    def on_compressed(self, msg: CompressedImage) -> None:
+        if time.monotonic() - self.last < self.min_period:      # do not decode frames that would be skipped
+            return
+        bgr = cv2.imdecode(np.frombuffer(msg.data, np.uint8), cv2.IMREAD_COLOR)
+        if bgr is None:
+            self.get_logger().warn(f"could not decode a {msg.format!r} frame", throttle_duration_sec=5.0)
+            return
+        self.on_image(Image(header=msg.header, height=bgr.shape[0], width=bgr.shape[1], encoding="bgr8",
+                            step=bgr.shape[1] * 3, data=bgr.tobytes()))
 
     def on_image(self, msg: Image) -> None:
         now = time.monotonic()

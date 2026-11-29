@@ -24,6 +24,12 @@ services:
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
       DDS_INTERFACE: ${DDS_INTERFACE:-192.168.123.99}
       DDS_PEERS: ${DDS_PEERS:-}
+      # A 1080p frame is 6 MB = about 4000 IP fragments, best effort: one lost fragment loses the frame.
+      # A large socket buffer is needed (and in WSL: sysctl net.core.rmem_max / net.ipv4.ipfrag_high_thresh,
+      # see SLAVE.md). Setting CYCLONEDDS_URI replaces what docker/entrypoint.sh would build from DDS_INTERFACE.
+      CYCLONEDDS_URI: >-
+        <CycloneDDS><Domain><General><Interfaces><NetworkInterface address="${DDS_INTERFACE:-192.168.123.99}"/></Interfaces></General>
+        <Internal><SocketReceiveBufferSize min="32MB"/></Internal></Domain></CycloneDDS>
     volumes:
       - ./src/g1_bringup/config:/config:ro
       - ./src/g1_object_detection/g1_object_detection:/ws/install/g1_object_detection/lib/python3.10/site-packages/g1_object_detection:ro
@@ -40,4 +46,5 @@ services:
       --params-file /config/params.yaml
       -p image_topic:=${IMAGE_TOPIC:-/tripod_camera/image_raw}
       -p camera_info_topic:=${CAMERA_INFO_TOPIC:-/tripod_camera/camera_info}
+      -p image_compressed:=${IMAGE_COMPRESSED:-true}
       -p device:=${DETECTOR_DEVICE:-cuda:0}

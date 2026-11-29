@@ -62,3 +62,19 @@ laptops, both on 192.168.123.x, and try `DDS_PEERS=192.168.123.222` in `.env`.
   the slot-mask box pose, which was several cm off in the tripod pictures.
 - `box_pose_topic` was checked for syntax and in an offline run on three pictures, not under ROS.
 - The 5 cm keyboard steps themselves are still only a brief (`TASK_displacement.md`); they run on the master.
+
+## Images arrive compressed (added 2026-11-29)
+
+The raw 1080p image never arrived whole on this laptop: 6 MB a frame, 60 MB/s, and only about 15 MB/s got
+through the robot network. The detector therefore reads JPEG frames from `<IMAGE_TOPIC>/compressed`
+(`IMAGE_COMPRESSED=true` is the default in `compose.slave.yaml`; set it to `false` for raw). The master
+must run `python3 /ws/tools/robot/image_compress.py` (about 0.25 MB a frame, at most 5 Hz).
+
+`compose.slave.yaml` also sets a 32 MB DDS receive buffer. For that to take effect in WSL, once per boot:
+
+```
+wsl -u root sysctl -w net.core.rmem_max=134217728 net.ipv4.ipfrag_high_thresh=268435456
+```
+
+Checked offline in Docker (fake camera -> image_compress.py -> detector): the detector logs `first image`
+and publishes `~/details`. Not yet seen working across the two laptops.
