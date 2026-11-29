@@ -3,10 +3,13 @@
 # network would fight the ones from the master. .env on this branch sets COMPOSE_FILE to this file, so a
 # plain `docker compose up` starts the detector and nothing more. See SLAVE.md.
 #
-#   wsl-docker compose build        # after code changes (the code is baked into the image)
-#   wsl-docker compose up           # start the detector
+#   wsl-docker compose up -d        # start the detector
 #   wsl-docker compose logs -f      # its output
 #   wsl-docker compose down
+#
+# No rebuild needed after a code change in g1_object_detection: its Python sources are mounted over the
+# copy inside the image (the full image build needs internet for apt, which this laptop does not have while
+# it is on the robot network).
 services:
   object_detector:
     image: unitree_g1_ros2:detection
@@ -23,6 +26,7 @@ services:
       DDS_PEERS: ${DDS_PEERS:-}
     volumes:
       - ./src/g1_bringup/config:/config:ro
+      - ./src/g1_object_detection/g1_object_detection:/ws/install/g1_object_detection/lib/python3.10/site-packages/g1_object_detection:ro
     deploy:
       resources:
         reservations:
@@ -30,6 +34,10 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+    # IMAGE_TOPIC / CAMERA_INFO_TOPIC in .env: the camera topic names as the master publishes them.
     command: >-
       ros2 run g1_object_detection object_detector_node --ros-args -r __node:=object_detector
       --params-file /config/params.yaml
+      -p image_topic:=${IMAGE_TOPIC:-/tripod_camera/image_raw}
+      -p camera_info_topic:=${CAMERA_INFO_TOPIC:-/tripod_camera/camera_info}
+      -p device:=${DETECTOR_DEVICE:-cuda:0}

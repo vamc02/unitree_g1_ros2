@@ -23,9 +23,18 @@ The debug image is switched off on this branch (`publish_debug_image: false`): i
 
 ```
 cd /mnt/c/Users/Roman/Repositories/<this checkout>
-wsl-docker compose build      # needed once on this branch: the code is baked into the image
-wsl-docker compose up
+wsl-docker compose up -d
+wsl-docker compose logs -f
 ```
+
+No build is needed: `compose.slave.yaml` mounts the `g1_object_detection` sources over the copy in the
+existing `unitree_g1_ros2:detection` image (a full rebuild needs internet for apt and failed on
+2026-11-29 while this laptop was on the robot network). Checked offline: the node starts with the new
+code and loads both models. The camera topic names can be set in `.env` (`IMAGE_TOPIC`,
+`CAMERA_INFO_TOPIC`; defaults `/tripod_camera/image_raw` and `/tripod_camera/camera_info`).
+
+Subscribing to the 1080p image pulls about 60 MB/s (10 frames of 6 MB) across the robot network. Agree
+with the master first, or have the master lower the tripod camera rate.
 
 `.env` sets `COMPOSE_FILE=compose.slave.yaml`, so these commands can only start the detector. Do NOT
 run `compose.yaml` from this laptop while the master runs: it would publish a second `/tf`,
