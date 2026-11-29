@@ -77,3 +77,26 @@ def test_odometry_chain_recovers_robot_pose():
     step = T_from(R_from_rpy_deg(0, 0, 20), [0.4, 0.1, 0])                            # walk, in robot frame
     T_odom_robot1 = T_odom_robot0 @ step
     assert np.allclose(est.T @ T_odom_robot1, T_table_robot0 @ step, atol=1e-9)
+
+
+def test_single_marker_far_from_the_origin_solves():
+    """One flat marker well away from the table origin (the floor marker: 0.8 m out, 0.556 m below the table
+    top) seen by the head camera. OpenCV's IPPE fails on such off-origin points (85 px on the robot); the
+    solver must still return the true camera pose with sub-pixel error."""
+    import cv2
+    from g1_localization.markers.common import Intrinsics, T_from_rvec, rvec_tvec
+    from g1_localization.markers.layout import Layout, flat_corners
+    from g1_localization.markers.pose import Detection, solve_table
+
+    corners = flat_corners([0.750, -0.290, -0.556], 0.0, 0.144)
+    lay = Layout("DICT_4X4_50", 1.0, 0.81, table={6: corners}, table_names={6: "floor"}, table_cams={6: ["head"]})
+    intr = Intrinsics(np.array([[912.0, 0, 647.0], [0, 912.0, 371.0], [0, 0, 1]]), np.zeros(5), 1280, 720)
+    # camera 1.4 m from the marker, looking down at it: optical z toward the marker, tilted 50 deg
+    R_table_cam = R_from_rpy_deg(-140.0, 0.0, 0.0)
+    T_table_cam = T_from(R_table_cam, [0.75, -1.2, 0.5])
+    T_cam_table = inv(T_table_cam)
+    rvec, tvec = rvec_tvec(T_cam_table)
+    img = cv2.projectPoints(corners, rvec, tvec, intr.K, intr.dist)[0].reshape(4, 2)
+    res = solve_table(Detection({6: img}), lay, intr)
+    assert res is not None and res.rms_px < 0.5
+    assert np.allclose(inv(res.T_cam_obj)[:3, 3], T_table_cam[:3, 3], atol=0.01)

@@ -25,6 +25,7 @@ setup(
         "console_scripts": [
             "joint_state_node = g1_robot.joint_state_node:main",
             "odometry_node = g1_robot.odometry_node:main",
+            "lidar_restamp_node = g1_robot.lidar_restamp_node:main",
         ],
     },
 )

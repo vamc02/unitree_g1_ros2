@@ -1,0 +1,127 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Reference Frame: table
+      Plane: XY
+      Plane Cell Count: 10
+      Cell Size: 0.5
+      Color: 160; 160; 164
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Show Names: true
+      Show Axes: true
+      Show Arrows: false
+      Marker Scale: 0.4
+      Frame Timeout: 15
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Table (localizer)
+      Enabled: true
+      Topic:
+        Value: /localizer/table_markers
+        Depth: 5
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+    - Class: rviz_default_plugins/PoseWithCovariance
+      Name: Tripod camera pose
+      Enabled: true
+      Topic:
+        Value: /aruco_tripod/camera_pose
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Shape: Axes
+      Axes Length: 0.3
+      Axes Radius: 0.02
+      Covariance:
+        Value: false
+    - Class: rviz_default_plugins/PoseWithCovariance
+      Name: Head camera pose
+      Enabled: true
+      Topic:
+        Value: /aruco_head/camera_pose
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Shape: Axes
+      Axes Length: 0.3
+      Axes Radius: 0.02
+      Covariance:
+        Value: false
+    - Class: rviz_default_plugins/Pose
+      Name: Robot pose (localizer)
+      Enabled: true
+      Topic:
+        Value: /localizer/robot_pose
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Shape: Arrow
+      Color: 255; 25; 0
+    - Class: rviz_default_plugins/RobotModel
+      Name: Robot model (needs the robot)
+      Enabled: false
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+        Depth: 5
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+    - Class: rviz_default_plugins/Image
+      Name: Tripod debug image
+      Enabled: true
+      Topic:
+        Value: /aruco_tripod/debug_image
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+    - Class: rviz_default_plugins/Image
+      Name: Head debug image
+      Enabled: false
+      Topic:
+        Value: /aruco_head/debug_image
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+  Enabled: true
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: table
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/Measure
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Name: Current View
+      Target Frame: table
+      Focal Point:
+        X: 0.6
+        Y: -0.3
+        Z: 0
+      Distance: 7
+      Pitch: 0.7
+      Yaw: 3.9
+    Saved: ~
+Window Geometry:
+  Width: 1500
+  Height: 950

@@ -59,9 +59,14 @@ def solve_table(det: Detection, lay: Layout, intr: Intrinsics,
     img = np.vstack([det.corners[i] for i in used])
 
     if len(used) == 1:
-        n, rvecs, tvecs, errs = cv2.solvePnPGeneric(obj, img, intr.K, intr.dist, flags=cv2.SOLVEPNP_IPPE)
+        # IPPE fails for a plane far from the origin (marker 6 lies at z -0.556 m, 0.8 m out: 85 px instead of
+        # 0.3 px on the robot, 2026-11-29), so solve about the marker's own centre and shift back:
+        # R (X - c) + t' = R X + (t' - R c).
+        c = obj.mean(axis=0)
+        n, rvecs, tvecs, errs = cv2.solvePnPGeneric(obj - c, img, intr.K, intr.dist, flags=cv2.SOLVEPNP_IPPE)
         if n == 0:
             return None
+        tvecs = [t - cv2.Rodrigues(r)[0] @ c.reshape(3, 1) for r, t in zip(rvecs, tvecs)]
         k = _pick(rvecs, tvecs, errs, prev)
         rvec, tvec = rvecs[k], tvecs[k]
     else:

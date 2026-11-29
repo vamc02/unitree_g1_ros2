@@ -7,6 +7,9 @@ Publishes (relative names, so a namespace like /tripod_camera applies):
     image_raw     sensor_msgs/Image       bgr8, full resolution
     camera_info   sensor_msgs/CameraInfo  from intrinsics_file (ROS camera_info YAML, e.g. workcell_markers'
                                           intrinsics.yaml); must match width x height
+
+The camera is `device_name` when set (the V4L2 name, e.g. "Lenovo 500 RGB Camera"), so it is the same
+camera on every computer and in every USB port; otherwise `device` (a path or an index).
 """
 
 from __future__ import annotations
@@ -22,6 +25,34 @@ import yaml
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image
+
+V4L2_SYSFS = Path("/sys/class/video4linux")
+
+
+def find_camera(name: str) -> str:
+    """The /dev/videoN of the camera whose V4L2 name contains `name` (case-insensitive).
+
+    A UVC webcam registers several nodes under one name: each video interface gets a capture node
+    (index 0) and a metadata node (index 1). The Lenovo 500 has two video interfaces, colour (USB
+    interface 0, MJPG/YUYV) and infrared (interface 2, GREY), and udev gives both the same
+    /dev/v4l/by-id link, which then points at whichever came last — the infrared one. So the
+    capture node of the lowest-numbered USB interface is taken, which is the colour stream.
+    """
+    found = []
+    for node in V4L2_SYSFS.glob("video*"):
+        try:
+            if name.lower() not in (node / "name").read_text().lower():
+                continue
+            if (node / "index").read_text().strip() != "0":
+                continue
+            interface = (node / "device" / "bInterfaceNumber").read_text().strip()
+        except OSError:
+            continue
+        found.append((int(interface, 16), int(node.name.removeprefix("video")), f"/dev/{node.name}"))
+    if not found:
+        names = sorted({(n / "name").read_text().strip() for n in V4L2_SYSFS.glob("video*")})
+        raise RuntimeError(f"no camera named {name!r}; connected: {names or 'none'}")
+    return min(found)[2]
 
 
 def load_camera_info(path: str, frame_id: str) -> CameraInfo:
@@ -43,12 +74,20 @@ class TripodCamera(Node):
         super().__init__("tripod_camera")
         p = self.declare_parameter
         device = p("device", "/dev/video0").value
+        device_name = p("device_name", "").value
+        if device_name:
+            device = find_camera(device_name)
+            self.get_logger().info(f"camera {device_name!r} is {device}")
         self.width, self.height = p("width", 1920).value, p("height", 1080).value
         fps = p("fps", 10.0).value
         self.frame_id = p("frame_id", "tripod_camera_optical_frame").value
         intrinsics = p("intrinsics_file", "").value
         autofocus_off = p("autofocus_off", True).value
         focus = p("focus", -1).value                      # fixed focus value; -1 = leave as is
+        # Exposure and white balance do not change the intrinsics, so they may adapt to the light.
+        # UVC has no automatic brightness: auto exposure (aperture priority) is what keeps the image bright.
+        auto_exposure = p("auto_exposure", True).value
+        auto_white_balance = p("auto_white_balance", True).value
 
         self.info = None
         if intrinsics:
@@ -70,6 +109,9 @@ class TripodCamera(Node):
             self.cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)
         if focus >= 0:
             self.cap.set(cv2.CAP_PROP_FOCUS, focus)
+        # V4L2 auto_exposure menu: 3 = aperture priority (auto), 1 = manual
+        self.cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 3 if auto_exposure else 1)
+        self.cap.set(cv2.CAP_PROP_AUTO_WB, 1 if auto_white_balance else 0)
         if not self.cap.isOpened():
             raise RuntimeError(f"cannot open camera {device} (wrong device, not passed into the container, "
                                f"or another program uses it?)")
@@ -85,7 +127,9 @@ class TripodCamera(Node):
         self.grabber = threading.Thread(target=self.grab, daemon=True)
         self.grabber.start()
         self.create_timer(1.0 / fps, self.publish)
-        self.get_logger().info(f"{device}: {w}x{h}, publishing at {fps:.1f} Hz as {self.frame_id}")
+        self.get_logger().info(f"{device}: {w}x{h}, publishing at {fps:.1f} Hz as {self.frame_id}; "
+                               f"auto_exposure={self.cap.get(cv2.CAP_PROP_AUTO_EXPOSURE):.0f} (3 = auto), "
+                               f"auto_white_balance={self.cap.get(cv2.CAP_PROP_AUTO_WB):.0f}")
 
     def grab(self) -> None:
         fails = 0

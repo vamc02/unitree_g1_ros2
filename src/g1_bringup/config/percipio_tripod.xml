@@ -1,0 +1,13 @@
+<!-- Percipio tripod camera (GM461-E1) settings, applied by tripod_percipio.launch.py at start-up.
+     Same format as the driver's launch/parameters.xml; a feature without a value is left as the camera has it.
+     Also settable while running: publish this XML (one <source>) on /tripod_camera/dynamic_config.
+     Measured 2026-11-29: ExposureTime is in microseconds (10000 -> mean brightness 82/255, 30000 -> 130);
+     auto exposure settles at about 101/255 with nothing saturated. -->
+<source name="Texture">
+    <feature name="ExposureAuto">1</feature>
+    <!-- Lower this (camera default when empty) for a darker image under auto exposure. -->
+    <feature name="ExposureTargetBrightness"></feature>
+    <!-- Manual exposure instead: ExposureAuto 0 and a time in microseconds, e.g. 15000. -->
+    <feature name="ExposureTime"></feature>
+    <feature name="BalanceWhiteAuto">1</feature>
+</source>

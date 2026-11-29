@@ -1,8 +1,8 @@
 """Walk to a stand-off pose in front of the box: localizer pose + box pose -> velocity command.
 
-This node never talks to the robot. It publishes a geometry_msgs/Twist; a separate sender (loco_sender_node
-for Unitree's built-in walking) turns that into robot commands, and only if motion was enabled there.
-The command is zero until the operator calls ~/start, and zero again after any stop rule (controller.py).
+wbc_node walks the robot on whatever arrives on /cmd_vel, so this node has its own motion switch: with
+enable_motion false (default) the command goes to ~/cmd_vel_dry_run instead of <cmd_vel_topic>, and nothing
+moves. The command is zero until the operator calls ~/start, and zero again after any stop rule (controller.py).
 
 Subscribes
     <robot_pose_topic>   geometry_msgs/PoseStamped   robot (torso_link) in the table frame, from the localizer
@@ -16,6 +16,7 @@ Publishes
     <cmd_vel_topic>      geometry_msgs/Twist   linear.x forward, linear.y to the robot's left [m/s],
                          angular.z counter-clockwise [rad/s], in the robot's own heading frame.
                          Zero unless the state is WALKING. Sent every tick, so a sender can watch for silence.
+                         Only with enable_motion true; otherwise on ~/cmd_vel_dry_run.
     ~/cmd_vel_intended   geometry_msgs/Twist   what would be commanded right now (also while IDLE / STOPPED)
     ~/goal_pose          geometry_msgs/PoseStamped   the stand-off pose in the table frame
     ~/state              std_msgs/String (JSON)      state, stop reason, distance, fix age, ...
@@ -81,7 +82,8 @@ class WalkToBoxNode(Node):
         self.goal_source = p("goal_source", "detection").value
         goal_topic = p("goal_topic", "/object_detector/box_pose").value
         p("fixed_box_pose", [0.95, 1.55, 0.0])                    # x, y (m), yaw (deg) in the table frame
-        cmd_topic = p("cmd_vel_topic", "/cmd_vel").value
+        self.enable = bool(p("enable_motion", False).value)
+        cmd_topic = p("cmd_vel_topic", "/cmd_vel").value if self.enable else "~/cmd_vel_dry_run"
         rate = p("rate", 20.0).value
         self.diag_name = p("localizer_diagnostic_name", "localizer").value
         self.max_tilt = math.radians(p("max_box_tilt_deg", 25.0).value)

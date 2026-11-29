@@ -5,9 +5,15 @@
     /arm_sdk  (unitree_hg/LowCmd)        arm targets in Unitree's arm_sdk format (weight in motor slot 29),
                                          so hands_above_batt works unchanged; waist entries are ignored
     ~/posture (Float64MultiArray)        optional [height m, torso roll, pitch, yaw rad] (default 0.74, 0, 0, 0)
-    ~/start, ~/stop (std_srvs/Trigger)   start = ramp to the policy's stance in ramp_s, then the policy;
-                                         stop = damping (kp 0)
+    ~/start    (std_srvs/Trigger)        ramp from the measured pose to the policy's stance in ramp_s, then
+                                         HOLD it with the policy off: the state for a robot hanging on the
+                                         gantry (a balancing policy with the feet in the air kicks)
+    ~/activate (std_srvs/Trigger)        HOLD -> the policy balances and walks; only from HOLD, refused when
+                                         the pelvis tilts more than activate_tilt_deg. Feet flat on the ground
+    ~/hold     (std_srvs/Trigger)        policy -> ramp back to the stance and HOLD (raise the gantry first)
+    ~/stop     (std_srvs/Trigger)        damping (kp 0)
 
+The same HOLD -> ACTIVE sequence as g1-ctrl-kit's tools/g1_wbc_real.py, which has run on this robot.
 This node takes low-level control of every motor. Unitree's built-in controller must be released first
 (debug mode: L2+R2 on the remote; NVIDIA's deployment does it through the motion switcher), and no other
 program may publish /lowcmd: the node refuses to start if it sees another publisher.
@@ -33,7 +39,7 @@ from unitree_hg.msg import LowCmd, LowState
 from . import lowcmd
 from .policy import CONTROL_DT, KD, KP, N_ACT, GearWbcPolicy, projected_gravity
 
-IDLE, RAMP, RUN, DAMP = "IDLE", "RAMP", "RUN", "DAMP"
+IDLE, RAMP, HOLD, RUN, DAMP = "IDLE", "RAMP", "HOLD", "RUN", "DAMP"
 ARM = slice(15, 29)
 
 
@@ -47,6 +53,7 @@ class WbcNode(Node):
         self.enable = bool(p("enable_motion", False))
         self.ramp_s = float(p("ramp_s", 3.0))
         self.max_tilt = math.radians(float(p("max_tilt_deg", 40.0)))
+        self.activate_tilt = math.radians(float(p("activate_tilt_deg", 15.0)))
         self.vmax = np.array([float(p("max_vx", 0.4)), float(p("max_vy", 0.25)), float(p("max_wz", 0.6))])
         self.cmd_timeout = float(p("cmd_timeout_s", 0.5))
         self.max_arm_tau = float(p("max_arm_tau", 12.0))
@@ -63,6 +70,8 @@ class WbcNode(Node):
         self.topic = "/lowcmd" if self.enable else "~/lowcmd_intended"
         self.pub = self.create_publisher(LowCmd, self.topic, 10)
         self.create_service(Trigger, "~/start", self.on_start)
+        self.create_service(Trigger, "~/activate", self.on_activate)
+        self.create_service(Trigger, "~/hold", self.on_hold)
         self.create_service(Trigger, "~/stop", self.on_stop)
         self.create_timer(CONTROL_DT, self.tick)
         self.get_logger().info(f"wbc: enable_motion={self.enable}, publishing {self.topic}; call ~/start")
@@ -89,24 +98,57 @@ class WbcNode(Node):
 
     def on_start(self, _, res):
         others = self.count_publishers("/lowcmd") - (1 if self.enable else 0)
-        if self.ls is None or self.now() - self.t_ls > 0.1:
+        if self.state in (RAMP, HOLD, RUN):
+            res.success, res.message = False, f"already {self.state}"
+        elif not self.fresh():
             res.success, res.message = False, "no fresh /lowstate"
         elif others > 0:
             res.success, res.message = False, f"{others} other publisher(s) on /lowcmd: stop that controller first"
         elif self.tilt() > self.max_tilt:
             res.success, res.message = False, "pelvis is tilted too far"
         else:
-            self.q_start = np.array([m.q for m in self.ls.motor_state[:29]])
-            self.policy.reset()
-            self.state, self.t_ramp = RAMP, self.now()
-            res.success, res.message = True, "ramping to the stance, then the policy"
+            self.ramp_to_stance()
+            res.success, res.message = True, f"ramping to the stance in {self.ramp_s:.0f} s, then HOLD (policy off)"
         self.get_logger().info(f"start: {res.message}")
+        return res
+
+    def on_activate(self, _, res):
+        if self.state != HOLD:
+            res.success, res.message = False, f"only from HOLD (now {self.state})"
+        elif not self.fresh():
+            res.success, res.message = False, "no fresh /lowstate"
+        elif self.tilt() > self.activate_tilt:
+            res.success, res.message = False, (f"pelvis tilted {math.degrees(self.tilt()):.0f} deg "
+                                               f"> {math.degrees(self.activate_tilt):.0f}")
+        else:
+            self.policy.reset()
+            self.state = RUN
+            res.success, res.message = True, "policy on: balancing, /cmd_vel walks"
+        self.get_logger().info(f"activate: {res.message}")
+        return res
+
+    def on_hold(self, _, res):
+        if self.state != RUN:
+            res.success, res.message = False, f"only from the policy (now {self.state})"
+        else:
+            self.ramp_to_stance()
+            res.success, res.message = True, "policy off: ramping back to the stance, then HOLD"
+        self.get_logger().info(f"hold: {res.message}")
         return res
 
     def on_stop(self, _, res):
         self.state = DAMP
         res.success, res.message = True, "damping"
+        self.get_logger().info("stop: damping")
         return res
+
+    def fresh(self):
+        return self.ls is not None and self.now() - self.t_ls <= 0.1
+
+    def ramp_to_stance(self):
+        self.q_start = np.array([m.q for m in self.ls.motor_state[:29]])
+        self.policy.reset()                                     # target = the policy's stance
+        self.state, self.t_ramp = RAMP, self.now()
 
     def tilt(self):
         return math.acos(max(-1.0, min(1.0, -projected_gravity(self.ls.imu_state.quaternion)[2])))
@@ -135,7 +177,10 @@ class WbcNode(Node):
                 full = np.concatenate([self.policy.target, tgt[ARM]])
                 tgt = (1 - a) * self.q_start + a * full
                 if a >= 1.0:
-                    self.state = RUN
+                    self.state = HOLD
+                    self.get_logger().info("stance reached: HOLD (policy off); ~/activate with the feet down")
+            elif self.state == HOLD:
+                tgt[:N_ACT] = self.policy.target                # the stance, no policy
             else:
                 ls = self.ls
                 tgt[:N_ACT] = self.policy.act(cmd, ls.imu_state.quaternion, ls.imu_state.gyroscope, q, dq)
@@ -150,7 +195,7 @@ def main():
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
-        if rclpy.ok() and node.state in (RAMP, RUN) and node.ls is not None:   # leave the robot in damping
+        if rclpy.ok() and node.state in (RAMP, HOLD, RUN) and node.ls is not None:   # leave the robot in damping
             node.state = DAMP
             for _ in range(25):
                 node.tick()

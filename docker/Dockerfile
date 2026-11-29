@@ -20,6 +20,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-humble-diagnostic-msgs \
         ros-humble-visualization-msgs \
         ros-humble-nav-msgs \
+        ros-humble-camera-info-manager \
+        ros-humble-cv-bridge \
+        ros-humble-diagnostic-updater \
+        ros-humble-image-publisher \
+        ros-humble-image-transport \
+        ros-humble-pcl-conversions \
+        ros-humble-rclcpp-components \
+        ros-humble-tf2-eigen \
+        ros-humble-tf2-geometry-msgs \
+        ros-humble-tf2-sensor-msgs \
+        libeigen3-dev \
         python3-pip \
         python3-yaml \
         python3-pytest \

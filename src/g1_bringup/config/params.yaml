@@ -17,15 +17,22 @@ odometry:                          # g1_robot odometry_node: robot odometry -> /
     odom_frame: odom
     base_frame: pelvis
 
-# ---------------------------------------------------------------- tripod webcam
-tripod_camera:                     # g1_cameras tripod_camera_node
+lidar_restamp:                     # g1_robot lidar_restamp_node: MID-360 cloud with the laptop's clock
   ros__parameters:
-    device: /dev/video0            # in the container; the host device is TRIPOD_DEVICE in .env
+    input_topic: /utlidar/cloud_livox_mid360     # stamped by PC1's clock, years off: TF lookups fail
+    output_topic: /lidar/points                  # same points and frame (livox_frame), receive time
+
+# ---------------------------------------------------------------- tripod webcam
+/tripod_camera/tripod_camera:      # g1_cameras tripod_camera_node; full name: compose runs it in namespace /tripod_camera
+  ros__parameters:
+    device: /dev/video0            # compose sets device_name (TRIPOD_DEVICE_NAME) or device (TRIPOD_DEVICE) from .env
     width: 1920                    # must match tripod_intrinsics.yaml
     height: 1080
     fps: 10.0                      # 1080p bgr8 is 6 MB per frame; keep this modest
     intrinsics_file: /config/tripod_intrinsics.yaml
     frame_id: tripod_camera_optical_frame
+    auto_exposure: true            # V4L2 aperture-priority auto exposure (UVC has no "auto brightness"; this is it)
+    auto_white_balance: true
 
 aruco_tripod:                      # g1_localization aruco_node: T0-T2 -> tripod camera in the table frame
   ros__parameters:

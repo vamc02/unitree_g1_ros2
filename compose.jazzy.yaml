@@ -1,0 +1,72 @@
+# Runs every node in the existing avatar-moveit:jazzy image instead of building docker/Dockerfile
+# (ROS 2 Humble), so no new image is created. The checkout is mounted at /ws and holds the built
+# workspace and the few things the image lacks (see docker/entrypoint.jazzy.sh).
+#
+#   docker compose -f compose.yaml -f compose.jazzy.yaml up -d
+#   docker compose -f compose.yaml -f compose.jazzy.yaml --env-file sim.env up -d     # desk test
+#   docker compose -f compose.yaml -f compose.jazzy.yaml run --rm shell
+#   xhost +local: && docker compose -f compose.yaml -f compose.jazzy.yaml run --rm gui     # rviz2, rqt
+#
+# Rebuild after changing src/ (same image, output into ./install):
+#   docker compose -f compose.yaml -f compose.jazzy.yaml run --rm shell \
+#       bash -c 'cd /ws && colcon build --packages-skip unitree_api unitree_go unitree_hg && rm -rf build log'
+#
+# `build` is reset on every service, so `docker compose build` with this file does nothing and can
+# never overwrite avatar-moveit:jazzy. EVERY service of compose.yaml must be listed below: one that is not
+# keeps image unitree_g1_ros2 and `up` starts building the Humble image (several GB). object_detector is
+# not covered: it needs torch (ultralytics), which the image does not have.
+
+x-jazzy: &jazzy
+  image: avatar-moveit:jazzy
+  build: !reset null
+  pull_policy: never
+  entrypoint: ["/ws/docker/entrypoint.jazzy.sh"]
+  working_dir: /ws
+  volumes:
+    - .:/ws
+
+services:
+  robot_description: *jazzy
+  joint_states: *jazzy
+  odometry: *jazzy
+  lidar_restamp: *jazzy
+  aruco_head: *jazzy
+  localizer: *jazzy
+  tripod_camera: *jazzy
+  tripod_percipio: *jazzy
+  wbc: *jazzy
+  aruco_tripod: *jazzy
+  synthetic_camera: *jazzy
+  walk_to_box: *jazzy
+  loco_sender: *jazzy
+  sim_robot: *jazzy
+  hands_above_batt: *jazzy
+  sim_arm: *jazzy
+  shell: *jazzy
+
+  # A shell that can open windows (rviz2, rqt_image_view) on this desktop over X11 (Xwayland
+  # included). Needs `xhost +local:` on the host first, so the container's root may use the display.
+  # Software OpenGL by default, as the earlier rviz containers here ran; LIBGL_ALWAYS_SOFTWARE=0
+  # tries the GPU through /dev/dri.
+  gui:
+    <<: *jazzy
+    profiles: [tools]
+    network_mode: host
+    ipc: host
+    init: true
+    stdin_open: true
+    tty: true
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      DDS_INTERFACE: ${DDS_INTERFACE:-192.168.123.99}
+      DDS_PEERS: ${DDS_PEERS:-}
+      DISPLAY: ${DISPLAY:-:0}
+      QT_QPA_PLATFORM: xcb
+      LIBGL_ALWAYS_SOFTWARE: ${LIBGL_ALWAYS_SOFTWARE:-1}
+    volumes:
+      - .:/ws
+      - ./src/g1_bringup/config:/config:ro
+      - /tmp/.X11-unix:/tmp/.X11-unix
+    devices:
+      - /dev/dri:/dev/dri
+    command: bash
