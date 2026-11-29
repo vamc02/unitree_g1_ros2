@@ -119,14 +119,19 @@ The `gui` service (in `compose.jazzy.yaml`) uses X11 (Xwayland too) with softwar
 
 ## Walking with the keyboard
 
-With `wbc` balancing (`/wbc/activate`), stop `walk_to_box` first (it publishes a zero `/cmd_vel` at 20 Hz even when idle), then:
+With `wbc` balancing (`/wbc/activate`), from any terminal, also while `walk_to_box` or anything else publishes `/cmd_vel`:
 
 ```
-$R --profile walk stop walk_to_box
-$R run --rm shell ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p speed:=0.2 -p turn:=0.4
+$R run --rm teleop                      # TELEOP_SPEED (0.2 m/s), TELEOP_TURN (0.4 rad/s) override the start speeds
 ```
 
-`i` / `,` forward / back, `j` / `l` turn, Shift+`J` / `L` sideways, `k` stop. Hold the key: `wbc` stops when no `/cmd_vel` arrives for 0.5 s. `wbc` caps the speeds at 0.4 m/s forward, 0.25 m/s sideways, 0.6 rad/s.
+`i` / `,` forward / back, `j` / `l` turn, Shift+`J` / `L` sideways, `k` stop, `q` / `z` faster / slower. Hold the key: `wbc` stops when no teleop message arrives for 0.5 s. `wbc` caps the speeds at 0.4 m/s forward, 0.25 m/s sideways, 0.6 rad/s.
+
+Teleop publishes `/wbc/teleop_cmd_vel`, which `wbc` puts above `/cmd_vel`:
+
+- The first key (any key, `k` included) calls `/walk_to_box/stop` (parameter `teleop_stop_services`) and blocks `/cmd_vel`.
+- `/cmd_vel` counts again only when teleop has been quiet for 2 s (`teleop_holdoff_s`) and the command that was running has ended (a zero message, or 0.5 s of silence). A stopped walk or a still-running `ros2 topic pub` therefore never resumes by itself; a walk started afterwards works.
+- Arm targets (`/arm_sdk`, `hands_above_batt`) are not touched.
 
 ## Desk test (no robot, no webcam)
 
@@ -173,6 +178,24 @@ The Isaac Sim pipeline (`sim/`, see [sim/README.md](sim/README.md)) walks the G1
 ## Walk to the box
 
 With `wbc_node` as the walking controller, `walk_to_box` is unchanged and `wbc` takes the place of `loco_sender` in everything below (`docker compose --profile walk up -d walk_to_box wbc`). `wbc` walks on whatever arrives on `/cmd_vel`, so `walk_to_box` has its own motion switch: without `WALK_ENABLE_MOTION=true` it sends its command to `/walk_to_box/cmd_vel_dry_run` instead of `/cmd_vel`. To walk to a floor marker instead of the box: `python3 /ws/tools/robot/stance_at_marker.py --id 6 --standoff 0.6` (in the shell container) publishes a stance goal in front of the marker, then `ros2 service call /walk_to_box/start_stance std_srvs/srv/Trigger`. The `loco_sender` text describes the alternative with Unitree's built-in walking.
+
+### Floor marker, then the near edge of the batt
+
+All in the table frame: the tripod places itself from table marker 1 (`aruco_tripod`, TF `table → tripod_camera_optical_frame`), `object_detector` fits the batt in that frame, and the robot is placed from floor marker 6 by the head camera (`localizer`).
+
+```
+$R up -d --no-deps tripod_camera aruco_tripod aruco_head localizer       # plus object_detector (GPU image, see below)
+$R run --rm shell python3 /ws/tools/robot/go_to_batt.py --no-floor --dry-goal   # print the goal only
+$R run --rm shell python3 /ws/tools/robot/go_to_batt.py                          # walk (wbc + walk_to_box running)
+```
+
+1. Stance goal on marker 6 (`--floor-standoff 0.0`), `start_stance`, wait for ARRIVED. `--no-floor` skips it.
+2. The batt: 5 fresh fits from `/object_detector/details` (`--samples`), median centre, every fit within 3 cm (`--max-spread`) or no walk. The published `/object_detector/batt_pose` is turned in 90° steps so its x points along the table's +x and does not say which side is the 49 cm one; the script takes the long side from the un-turned camera-frame pose in `~/details` (the fit's x is `BATT_SIZE[0]`) through TF.
+3. Of the four edge middles, the one nearest to the robot. Goal: 0.35 m (`--standoff`) out from it along the edge's normal, facing the batt square to that edge. `start_stance`, wait for ARRIVED.
+
+Moves only with `WALK_ENABLE_MOTION=true` on `walk_to_box` and `wbc` balancing. Any `walk_to_box` stop ends the script; Ctrl+C calls `/walk_to_box/stop`; a teleop key stops the walk. `walk_to_box` refuses a goal inside its keep-out zones (box at `fixed_box_pose` + `keepout_m`, table outline + `table_keepout_m`) and the script prints why. The table outline in `layout.yaml` is an estimate from photos.
+
+`object_detector` needs torch and a GPU: the compose service builds `docker/Dockerfile` target `detection`, and `compose.jazzy.yaml` does not cover it (the Jazzy image has no torch). For the box pose from the rim stickers, run it with `box_pose_topic: /box_markers/box_pose` and start `box_markers` on the tripod (`BOX_MARKERS_ARGS`, see compose.yaml).
 
 `g1_navigation` brings the robot to a stand-off pose in front of the box, using `/localizer/robot_pose` and the detector's box pose. **It has never run on the real robot.** It was tested only in the closed-loop desk test below.
 
