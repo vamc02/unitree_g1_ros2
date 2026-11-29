@@ -15,10 +15,23 @@ Markers (DICT_4X4_50, the team's tracking dictionary in unitree_g1_ros2 g1_local
     id 1  "floor"      300 mm on a 400 mm plate flat on the floor, centre at world (-0.05, 0), 0.215 m in front
                        of the box's near face, printed top towards the box. Needed
                        because the head camera (47.6 deg down) only sees the box marker in the last ~0.9 m.
-    id 2  "rim_corner" 37 mm on a 50 mm white square flat on the near-right outer corner of the 50 mm spruce
-                       rim (-0.2875, -0.2775, +0.001 m in box frame, printed top outward along -y as in the
-                       real box photo). Visible to the head camera on final approach (< 0.9 m) and never
-                       occluded by the wool batt inside the slot.
+    rim stickers       six 40 mm markers (black square, measured on the real box) on 50 mm white stickers, flat
+                       on the top of the 50 mm spruce rim, 1 mm above it. Corner stickers have their centre
+                       25 mm in from both outer faces, the two mid stickers 25 mm in from the outer face of
+                       the near / far wall at y = 0. Seen from the robot (it faces +x, +y is its left);
+                       yaw 0 = printed top towards +x (away from the robot):
+                           sim id   real id   place         box frame x, y [m]     yaw
+                           32       32        near-right    -0.2875, -0.2775         0 deg
+                           31       31        near-mid      -0.2875,  0              0 deg
+                           30       30        near-left     -0.2875, +0.2775       180 deg
+                            2        0        far-right     +0.2875, -0.2775         0 deg
+                           34       34        far-mid       +0.2875,  0            180 deg
+                           33       33        far-left      +0.2875, +0.2775        90 deg
+                       The real far-right sticker is ID 0. In the sim ID 0 is the 200 mm face marker, so
+                       sim ID 2 stands in for it (until 2026-11-29 sim ID 2 was a 37 mm stand-in at the
+                       near-right corner; that corner is now ID 32). RIM_IDS holds the six sim ids. The
+                       stickers are not covered by wool inside the slot, but a batt lying on the rim or
+                       carried over the box covers them.
 
 Calls
     camera_pose(bgr, cam)                -> T_box_cam from any visible markers
@@ -104,9 +117,22 @@ def _flat_on_floor(xc, yc, z, s, yaw_deg: float = 0.0):   # lying flat; yaw_deg=
 MARKERS = {
     0: Marker(0, "box", 0.200, 0.267, _upright_on_near_face(-BOX_OUTER[0] / 2 - 0.003, -0.135, 0.200)),
     1: Marker(1, "floor", 0.300, 0.400, _flat_on_floor(-0.05 - BOX_IN_WORLD[0], 0.0, 0.001 - BOX_IN_WORLD[2], 0.300)),
-    2: Marker(2, "rim_corner", 0.037, 0.050,
-              _flat_on_floor(-BOX_OUTER[0] / 2 + 0.025, -BOX_OUTER[1] / 2 + 0.025, 0.001, 0.037, yaw_deg=-90.0)),
 }
+
+# Rim stickers (see the module docstring). sim id: (name, x, y in the box frame, yaw deg).
+RIM_SIZE, RIM_PLATE, RIM_INSET = 0.040, 0.050, 0.025
+_RIM_X, _RIM_Y = BOX_OUTER[0] / 2 - RIM_INSET, BOX_OUTER[1] / 2 - RIM_INSET
+RIM_LAYOUT = {
+    32: ("rim_near_right", -_RIM_X, -_RIM_Y, 0.0),
+    31: ("rim_near_mid", -_RIM_X, 0.0, 0.0),
+    30: ("rim_near_left", -_RIM_X, _RIM_Y, 180.0),
+    2: ("rim_far_right", _RIM_X, -_RIM_Y, 0.0),          # real ID 0 (sim ID 0 is the face marker)
+    34: ("rim_far_mid", _RIM_X, 0.0, 180.0),
+    33: ("rim_far_left", _RIM_X, _RIM_Y, 90.0),
+}
+RIM_IDS = frozenset(RIM_LAYOUT)
+for _i, (_n, _x, _y, _yaw) in RIM_LAYOUT.items():
+    MARKERS[_i] = Marker(_i, _n, RIM_SIZE, RIM_PLATE, _flat_on_floor(_x, _y, 0.001, RIM_SIZE, yaw_deg=_yaw))
 
 # ------------------------------------------------------------------ cameras
 

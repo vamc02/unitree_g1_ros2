@@ -9,7 +9,7 @@ World frame matches sim/config.py: z up, robot at x=0 facing +x, long axis of th
   * surroundings black pedestal + spruce support frame (support top 0.70 m), brick floor, OSB panel
   * cameras      "webcam" (1080p, ~70 deg HFOV, fixed), "top", "closeup"
   * robot set-up (Cfg flags, off by default): `aruco` (marker 0 on the box's near face, marker 1 on the
-                 floor; layout in perception/locate.py MARKERS), `collision` (static colliders),
+                 floor, six 40 mm stickers on the rim top; layout in perception/locate.py MARKERS), `collision` (static colliders),
                  `wide_webcam` (/World/Cameras/webcam_wide). `add_camera_cv` places a camera from an
                  OpenCV-frame pose, e.g. the head camera from perception.locate.T_world_headcam.
 
@@ -45,7 +45,7 @@ class Cfg:
     batt_aside: bool = False               # True: batt kept flat aside next to the box on a side table
     batt_collider: bool = True             # False when a kinematic pick-and-place run moves /World/Batt
     # --- robot pipeline (off by default so the existing renders do not change)
-    aruco: bool = False                    # ArUco markers of perception/locate.py MARKERS (box face + floor)
+    aruco: bool = False                    # ArUco markers of perception/locate.py MARKERS (box face, floor, 6 rim stickers)
     collision: bool = False                # static PhysX colliders on floor, panel, pedestal, support, box, batt
     wide_webcam: bool = False              # camera /World/Cameras/webcam_wide (perception/locate.py WEBCAM)
 

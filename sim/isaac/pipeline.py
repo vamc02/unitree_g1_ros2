@@ -943,8 +943,13 @@ while True:
         n_cam += 1
         fix = head_fix(ims["head"], imu, g1.joint_state()["q"])
         if pp is not None and pp.carrying_batt and fix is not None:
-            # Carried wool sits over Marker 0 & 1, but Marker 2 (3.7 cm far-right rim corner) lies beyond the batt
-            if not (fix["ids"] == [2] and fix["reproj_px"] <= 1.2 and fix["tilt_deg"] <= 3.5):
+            # While the batt is carried only a fix made from the 40 mm rim stickers alone
+            # (perception.locate.RIM_IDS) is taken, with tighter gates; before 2026-11-29 this was sim ID 2
+            # alone. Fixes that contain marker 0 or 1 are still rejected here, as before. In the run
+            # isaac/out/pipeline_place_rim40 those were [0] and [0, 31] seen under the hovering batt, 0-5 mm
+            # from truth; taking them would not move the hands, because PickPlaceStage.state() overwrites
+            # est.p from the ankle anchor every tick at the box.
+            if not (set(fix["ids"]) <= L.RIM_IDS and fix["reproj_px"] <= 1.2 and fix["tilt_deg"] <= 3.5):
                 fix["ok"] = False
         if fix is not None and fix["ok"] and est.ready and np.hypot(fix["x"] - est.p[0], fix["y"] - est.p[1]) > 0.6:
             fix["ok"] = False                               # jump gate
@@ -1191,15 +1196,25 @@ if hs is not None and hs.mode is not None:
         lean_cmd_rad=args.lean)
     print("HANDS", json.dumps(summary["hands"], indent=1, default=float), flush=True)
 if pp is not None and pp.mode is not None:
-    corner_rows = [r for r in log if r.get("cam") and 2 in r["cam"]["ids"]]
-    summary["corner_marker_id2"] = dict(
-        size_m=0.037,
-        seen_frames=len(corner_rows),
-        used_frames=sum(1 for r in corner_rows if r["cam"]["used"]),
-        xy_err_mm_median=None if not corner_rows else round(float(np.median([
-            1000 * math.hypot(r["cam"]["x"] - r["gt"][0], r["cam"]["y"] - r["gt"][1]) for r in corner_rows
-        ])), 1),
-    )
+    def _marker_rows(mid):          # head-camera frames whose fix contains marker `mid` (alone or with others)
+        rows = [r for r in log if r.get("cam") and mid in r["cam"]["ids"]]
+        return dict(
+            size_m=float(L.MARKERS[mid].size), name=L.MARKERS[mid].name,
+            seen_frames=len(rows),
+            used_frames=sum(1 for r in rows if r["cam"]["used"]),
+            seen_alone_frames=sum(1 for r in rows if r["cam"]["ids"] == [mid]),
+            xy_err_mm_median=None if not rows else round(float(np.median([
+                1000 * math.hypot(r["cam"]["x"] - r["gt"][0], r["cam"]["y"] - r["gt"][1]) for r in rows
+            ])), 1),
+        )
+
+    # sim ID 2 = the far-right rim sticker (real ID 0); until 2026-11-29 it was the near-right corner
+    summary["corner_marker_id2"] = _marker_rows(2)
+    summary["rim_markers"] = {str(i): _marker_rows(i) for i in sorted(L.RIM_IDS)}
+    rim_rows = [r for r in log if r.get("cam") and set(r["cam"]["ids"]) & L.RIM_IDS]
+    summary["rim_markers"]["any"] = dict(
+        seen_frames=len(rim_rows), used_frames=sum(1 for r in rim_rows if r["cam"]["used"]),
+        rim_only_frames=sum(1 for r in rim_rows if set(r["cam"]["ids"]) <= L.RIM_IDS))
     summary["pick_place"] = pp.summary_dict()
     print("PICK_PLACE", json.dumps(summary["pick_place"], indent=1, default=float), flush=True)
 (out / f"{PREFIX}_log.json").write_text(json.dumps(dict(summary=summary, ticks=log), default=float))
