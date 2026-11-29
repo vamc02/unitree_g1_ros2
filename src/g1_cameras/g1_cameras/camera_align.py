@@ -979,7 +979,33 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--intrinsics", type=Path, default=default_intr if default_intr.exists() else None, help="Camera intrinsics YAML")
     ap.add_argument("--dict", default=core.DEFAULT_DICT, choices=core.SUPPORTED_DICTS, help="ArUco dictionary")
     ap.add_argument("--align", default=None, help="Immediately start aligning to a saved preset name")
+    ap.add_argument("--import-image", type=Path, default=None, metavar="JPG",
+                    help="Save a camera position from a photo taken with this camera (every marker found, "
+                         "default sizes), then exit. Use with --name")
+    ap.add_argument("--name", default=None, help="Position name for --import-image (default: the file name)")
     args = ap.parse_args(argv)
+
+    if args.import_image is not None:
+        img = cv2.imread(str(args.import_image))
+        if img is None:
+            raise SystemExit(f"cannot read {args.import_image}")
+        h, w = img.shape[:2]
+        intr = (core.scale_intrinsics(core.load_intrinsics_yaml(args.intrinsics), w, h) if args.intrinsics
+                else core.approx_intrinsics(w, h))
+        found = core.detect_markers(core.make_detector(args.dict), img)
+        if not found:
+            raise SystemExit("no ArUco marker found in the picture")
+        name = args.name or args.import_image.stem
+        refs = args.presets.parent / "camera_positions_refs"
+        refs.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(refs / f"{name}.jpg"), img, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+        presets = core.load_presets(args.presets)
+        presets[name] = core.build_preset_from_samples(
+            name, args.dict, {i: core.default_size_mm(i) for i in found}, [found], intr,
+            ghost_image=f"camera_positions_refs/{name}.jpg")
+        core.save_presets(args.presets, presets)
+        print(f"saved position '{name}' with markers {sorted(presets[name].markers)} to {args.presets}")
+        return
 
     root = tk.Tk()
     CameraAlignApp(

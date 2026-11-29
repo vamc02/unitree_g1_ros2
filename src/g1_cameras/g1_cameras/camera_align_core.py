@@ -40,8 +40,10 @@ SUPPORTED_DICTS: tuple[str, ...] = (
 
 # Set8 printed markers from disrupt-ctrl: nominal 150 mm printed at 144 mm (measured),
 # nominal 60 mm for IDs 2-5 (editable per marker in the UI).
+# Workcell of 2026-11-29: ID 6 (144 mm) on the floor, ID 1 (144 mm) on the table, ID 0 = the 37 mm
+# sticker on a top corner of the wooden box (config/workcell_markers.json has their measured poses).
 DEFAULT_MARKER_SIZES_MM: dict[int, float] = {
-    0: 144.0,
+    0: 37.0,
     1: 144.0,
     6: 144.0,
     7: 144.0,
