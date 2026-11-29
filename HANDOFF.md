@@ -42,19 +42,20 @@ Work in this order and stop after each step until a person has watched it on the
   `ControlPolicy/upper_body_pose` (std_msgs/ByteMultiArray, msgpack dict with `navigate_cmd` [vx, vy, wz],
   `base_height_command`, `target_upper_body_pose`, `wrist_pose`), but that topic did not exist on the
   network. **Ask the person who launched it for the exact command and how they send targets.**
-- No ROS camera topic comes from the robot by itself. On PC2: `~/pc2_cam_server.py` (TCP frame server) and
-  a conda env `teleimager` with pyrealsense2. The script `g1_camera.sh` that the README names is not there.
+- No ROS camera topic comes from the robot by itself. On PC2: `~/pc2_cam_server.py` (TCP frame server),
+  a conda env `teleimager` with pyrealsense2, and `ros-foxy-realsense2-camera` 4.51.1.
+  `tools/robot/head_camera.sh start` (run on the laptop) starts the RealSense ROS node there.
   The head camera shows the robot's own hands and the floor marker from the standing position.
 
 ## What is in this repo and how far each part is
 
 | Part | Where | State |
 |---|---|---|
-| Walking controller (GR00T WBC) as our own node | `src/g1_wbc` (`wbc_node`) | Policy, gains and `/lowcmd` checksum reproduce 12 s of real-robot data (`test/test_bag.py`: targets within 0.001 rad). The node itself has NEVER run on the robot or in a physics simulator |
-| Walk to a pose in front of the box | `src/g1_navigation` (`walk_to_box`) | Unit tests pass; publishes `/cmd_vel`, which `wbc_node` consumes. Never run on the robot. Has an explicit "stance goal" for later use |
+| Walking controller (GR00T WBC) as our own node | `src/g1_wbc` (`wbc_node`) | **Ran on the robot 2026-11-29** (operator-run): `/wbc/start` (ramp, HOLD with the policy off, robot on the gantry), `/wbc/activate` (policy balancing, feet down), walking from the keyboard (`teleop_twist_keyboard` on `/cmd_vel`). The HOLD/activate/hold states were added in that session, as in g1-ctrl-kit's `g1_wbc_real.py` |
+| Walk to a pose in front of the box | `src/g1_navigation` (`walk_to_box`) | Unit tests pass. Now has its own motion switch (`WALK_ENABLE_MOTION`; off = `/walk_to_box/cmd_vel_dry_run`), because `wbc` walks on any `/cmd_vel`. Stance goal at marker 6 (`tools/robot/stance_at_marker.py`): dry run against the live robot pose correct; the walk itself was not reported back as watched |
 | Hands above the batt | `src/g1_manipulation` (`hands_above_batt`) | Desk-tested. Sends `/arm_sdk`; `wbc_node` accepts that format and blends it in. Never run on the robot |
 | Levelling press, force map | `src/g1_manipulation` (`level_press.py`, `force_map.py`) | Algorithms and unit tests only, no robot adapter |
-| Localisation from markers | `src/g1_localization`, `src/g1_bringup/config/layout.yaml` | Real workcell layout measured from 4 tripod photos (see below). Not run live with the robot |
+| Localisation from markers | `src/g1_localization`, `src/g1_bringup/config/layout.yaml` | Real workcell layout measured from 4 tripod photos (see below). Live with the robot 2026-11-29: head camera + floor marker 6 + odometry give `/localizer/robot_pose` at 30 Hz. Fixed: a single marker far from the table origin was rejected (85 px; OpenCV IPPE), now 0.2 px |
 | Box and batt detection | `src/g1_object_detection` | Box size updated to the tape-measured one. Batt pose was 20 cm off in the one real case tried |
 | Camera re-positioning helper | `src/g1_cameras/g1_cameras/camera_align.py` | Works on the photos; positions `view1`..`view4` saved |
 | The simulation itself | `sim/` (`sim/README.md`) | Reference only. `sim/isaac/pick_place.py` is the 6-step sequence that is NOT ported |
@@ -84,9 +85,9 @@ Work in this order and stop after each step until a person has watched it on the
    laptop's WSL was switched to mirrored networking and after `layout.yaml` was replaced; the desk tests
    use `layout_desk.yaml` through `LAYOUT_FILE`). Unit tests: localisation 6, navigation 33,
    manipulation 23, wbc 3, detection 16 pass; `g1_cameras` 5 of 6 in Docker (6 of 6 on Windows).
-3. Head camera into ROS: nothing publishes `/camera/color/image_raw`. Either start a RealSense ROS node
-   on PC2 or bridge `pc2_cam_server.py`. Without it the robot localises only through the tripod camera
-   plus odometry.
+3. Head camera into ROS: solved by `tools/robot/head_camera.sh start` (the realsense2_camera node on PC2,
+   `/camera/color/image_raw` at 15 Hz on the laptop, checked 2026-11-29). Without it the robot localises
+   only through the tripod camera plus odometry.
 4. Reach: the palms reach 0.50 m ahead of `torso_link`; the robot has to stand about 0.15 m from the box
    face (`close_standoff.env`). In simulation the knees touched a solid stand at that distance.
 5. Gravity feed-forward of the arm node is unverified: set `gravity_ff_scale: 0.0` for the first arm move.
@@ -107,8 +108,11 @@ docker compose --profile wbc up wbc
 ros2 service call /wbc/start std_srvs/srv/Trigger
 # with motion, robot on the gantry, no other /lowcmd publisher:
 WBC_ENABLE_MOTION=true docker compose --profile wbc up wbc
-ros2 service call /wbc/start std_srvs/srv/Trigger
+ros2 service call /wbc/start std_srvs/srv/Trigger       # ramp to the stance, HOLD (policy off)
+# lower the gantry until the feet are flat, then:
+ros2 service call /wbc/activate std_srvs/srv/Trigger    # policy on (refused > 15 deg tilt)
 ros2 topic pub -r 10 -t 20 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.2}}"     # two steps
+ros2 service call /wbc/hold std_srvs/srv/Trigger        # policy off, back to the stance
 ros2 service call /wbc/stop std_srvs/srv/Trigger                                     # damping
 ```
 

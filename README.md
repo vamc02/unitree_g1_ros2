@@ -25,28 +25,31 @@ table ──(localizer)──> odom ──(odometry)──> pelvis ──(robot_
 
 | Package | Nodes | What it does |
 |---|---|---|
-| `g1_robot` | `joint_state_node`, `odometry_node`, `description.launch.py` | `/lowstate` → `/joint_states`, the G1 odometry → `/odom` + TF `odom → pelvis`, URDF via robot_state_publisher, head camera optical frame |
-| `g1_cameras` | `tripod_camera_node`, `camera_align` | Tripod USB webcam → `/tripod_camera/image_raw` + `camera_info`; standalone ArUco camera re-alignment GUI (`camera_align`) |
+| `g1_robot` | `joint_state_node`, `odometry_node`, `lidar_restamp_node`, `description.launch.py` | `/lowstate` → `/joint_states`, the G1 odometry → `/odom` + TF `odom → pelvis`, the MID-360 cloud on the laptop's clock → `/lidar/points` (the robot's clock is not synced), URDF via robot_state_publisher, head camera optical frame and `livox_frame` |
+| `g1_cameras` | `tripod_camera_node`, `camera_align` | Tripod USB webcam, found by its V4L2 name, with auto exposure and white balance → `/tripod_camera/image_raw` + `camera_info`; standalone ArUco camera re-alignment GUI (`camera_align`) |
 | `g1_localization` | `aruco_node` (×2: `aruco_tripod`, `aruco_head`), `localizer_node`, `synthetic_camera` | Marker poses, `table → odom`, robot/table poses. `synthetic_camera` is for desk tests |
 | `g1_object_detection` | `object_detector_node` | Wool batt and box opening (YOLO26s-seg) → `/object_detector/detections`, `/object_detector/box_pose`, `/object_detector/batt_pose`: see its [README](src/g1_object_detection/README.md) |
 | `g1_navigation` | `walk_to_box_node`, `loco_sender_node`, `sim_robot_node`, `walk_desk_test` | Walks the G1 to a stand-off pose in front of the box: see [Walk to the box](#walk-to-the-box). Motion is off by default |
 | `g1_manipulation` | `hands_above_batt_node`, `sim_arm_node`, `arm_desk_test`, `level_press`, `force_map` | After the walk: Enter moves both hands to an approach pose above the batt (`hands_above_batt`, motion off by default), plus force-limited levelling press (`level_press.py`) and 8-point force-map inspection (`force_map.py`) |
 | `g1_wbc` | `wbc_node` | The walking controller of the Isaac Sim pipeline (NVIDIA GR00T Decoupled-WBC policy) for the real G1: `/cmd_vel` + `/arm_sdk` in, `/lowcmd` out. See [Simulation controllers on the real robot](#simulation-controllers-on-the-real-robot). Motion is off by default |
-| `g1_bringup` | `workcell.launch.py` | `config/params.yaml` (every node's parameters), `layout.yaml`, `tripod_intrinsics.yaml` |
+| `g1_bringup` | `workcell.launch.py`, `tripod_percipio.launch.py` | `config/params.yaml` (every node's parameters), `layout.yaml`, `tripod_intrinsics.yaml`, `percipio_tripod.xml` (Percipio exposure), RViz views `driver.rviz` and `localization.rviz`; the Percipio camera as the tripod camera |
 | `third_party/unitree_msgs` | | `unitree_go`, `unitree_hg`, `unitree_api` messages, copied from `~/code/unitree_ros2` (BSD-3) |
+| `third_party/camport_ros2` | `percipio_camera` | Percipio's ROS 2 driver (`percipioxyz/camport_ros2`, with its Camport4 SDK binaries), for the GM461-E1 tripod option |
 
 `layout.yaml` and `tripod_intrinsics.yaml` are copies from `~/code/workcell_markers`. The marker maths in `g1_localization/markers/` is copied unchanged from there.
 
 ## Run on the robot
 
-1. Start the head camera on the robot's PC2:
+1. Start the head camera on the robot's PC2, from the laptop (ssh to `unitree@192.168.123.164`):
    ```
-   cd ~/code/unitree_ros2 && ./g1_camera.sh start-hd
+   tools/robot/head_camera.sh start      # stop | status | log; optional WxHxFPS, default 1280x720x15
    ```
+   It runs PC2's `realsense2_camera` (ROS 2 Foxy), colour only, publishing `/camera/color/image_raw` and `camera_info`. Nothing on the robot publishes the head camera until this runs.
 2. Check `.env`:
    - `DDS_INTERFACE`: the laptop's G1-network address, `192.168.123.99` on `enp2s0`.
-   - `TRIPOD_DEVICE`: the tripod webcam's device path.
-   - `COMPOSE_PROFILES=tripod`: starts the tripod nodes. Clear it to run without the webcam.
+   - `TRIPOD_DEVICE_NAME`: the tripod webcam's V4L2 name (`cat /sys/class/video4linux/video*/name`), `Lenovo 500 RGB Camera`. It is found by name on any computer and in any USB port; the colour node is picked, not the infrared one the `/dev/v4l/by-id` link points at. Clear it to use `TRIPOD_DEVICE`, a host device path.
+   - `COMPOSE_PROFILES=tripod`: starts the tripod nodes with the USB webcam. Clear it to run without a tripod camera.
+   - `COMPOSE_PROFILES=tripod_percipio`: the tripod camera is a Percipio GigE 3D camera (GM461-E1) instead, driven by Percipio's `camport_ros2` (vendored in `src/third_party/camport_ros2`). It publishes the same `/tripod_camera/image_raw` and `camera_info` (the camera's factory intrinsics, so `tripod_intrinsics.yaml` is not used). `TRIPOD_PERCIPIO_SERIAL` picks the camera (empty = first found), `TRIPOD_PERCIPIO_RESOLUTION` and `TRIPOD_PERCIPIO_FPS` set the colour stream. The camera must be on the computer's subnet: `ros2 run percipio_camera list_devices` lists it, and says `InvalidNetCam` when it is not; `ros2 run percipio_camera network_ip_config` sets its address.
 3. Build and start:
    ```
    docker compose build
@@ -67,6 +70,63 @@ table ──(localizer)──> odom ──(odometry)──> pelvis ──(robot_
 - **Odometry topic.** `odometry_node` reads `unitree_go/SportModeState` from `/odommodestate`, and the name depends on the G1 firmware. Run `ros2 topic list | grep -i mode` and set `odometry.odom_topic` in `params.yaml`. Its field conventions are also assumed (they're listed in the node's docstring). Check that `/odom` moves the right way when the robot walks. If the robot has no odometry running, set `ODOM_SOURCE=none`: the robot is then placed only when the head camera sees markers.
 - **Head image topics.** Newer RealSense drivers publish `/camera/camera/color/...`. Set `aruco_head.image_topic` and `camera_info_topic` to match.
 - **Colour camera offset.** Check it against the driver: `ros2 run tf2_ros tf2_echo camera_link camera_color_optical_frame`. If it differs from 15 mm along y, set `head_color_offset_y` in `g1_robot/launch/description.launch.py`.
+
+## Without building an image: the existing ROS 2 Jazzy image
+
+`compose.jazzy.yaml` runs every service in an image that is already on the machine (`avatar-moveit:jazzy`) instead of building `docker/Dockerfile` (Humble). Nothing is installed into that image: the checkout is mounted at `/ws`, and what the image lacks lives in `.deps/` (not in git):
+
+- `.deps/root`: Jazzy debs unpacked with `dpkg -x`: `rmw_cyclonedds_cpp`, `cyclonedds`, `iceoryx`, `rosidl_generator_dds_idl`, `camera_info_manager`, `camera_calibration_parsers`, `image_publisher`, and a `g1_description` package with the G1 meshes (for the RViz robot model)
+- `.deps/python`: `opencv-contrib-python-headless==4.10.0.84`, `onnxruntime==1.19.2` (+ `flatbuffers`, `coloredlogs`, `humanfriendly`), installed with `pip install --target`
+
+`docker/entrypoint.jazzy.sh` puts both on the paths, sources `/ws/install` and sets up CycloneDDS like `entrypoint.sh`.
+
+```
+R=(docker compose -f compose.yaml -f compose.jazzy.yaml)                 # zsh array; bash: R="docker compose ..."
+$R run --rm shell bash -c 'cd /ws && colcon build && rm -rf build log'  # build into ./install (same image)
+$R up -d                                                                 # as `docker compose up -d` above
+$R up -d --no-deps tripod_camera                                         # ALWAYS name the service on the same line
+```
+
+- Every service of `compose.yaml` must be listed in `compose.jazzy.yaml`: one that is not keeps the image `unitree_g1_ros2` and `up` starts building the Humble image.
+- `up` without a service name recreates every service of the active profiles. With `--profile walk` that includes `wbc`, which goes to damping when it is stopped: the robot goes limp. Name the service, on one line.
+- `DDS_INTERFACE` in `.env` must be an address of this computer on the G1 network (it was `192.168.123.222` on the computer used on 2026-11-29). An address that does not exist makes every node fail at start.
+
+## Tripod camera: USB webcam or Percipio GigE camera
+
+Both publish `/tripod_camera/image_raw` and `/tripod_camera/camera_info`; run one of them.
+
+| | USB webcam (default, `COMPOSE_PROFILES=tripod`) | Percipio GM461-E1 (`COMPOSE_PROFILES=tripod_percipio`) |
+|---|---|---|
+| Service | `tripod_camera` (`g1_cameras`) | `tripod_percipio` (`g1_bringup/launch/tripod_percipio.launch.py`, driver in `src/third_party/camport_ros2`) |
+| Which camera | `TRIPOD_DEVICE_NAME` (V4L2 name, any USB port) | `TRIPOD_PERCIPIO_SERIAL`; camera IP `192.168.123.20/24`, stored in the camera |
+| Image | 1920x1080, 10 Hz, intrinsics from `tripod_intrinsics.yaml` | `TRIPOD_PERCIPIO_RESOLUTION` (1280x960, 640x480, 320x240), the camera's own intrinsics |
+| Exposure | `auto_exposure`, `auto_white_balance` in `params.yaml` (both on; UVC has no automatic brightness, auto exposure is it) | `config/percipio_tripod.xml` at start; at runtime publish the same XML on `/tripod_camera/dynamic_config` (`ExposureTime` in microseconds) |
+
+Switch while running: `$R stop tripod_percipio; $R up -d --no-deps tripod_camera` (and the other way round).
+
+Percipio frame rate, measured 2026-11-29: on its own cable 33.7 fps at 1280x960. Through the switch it shares with the robot: 12.8 fps at 640x480 and 3.2 fps at 1280x960, already in the driver, unchanged by exposure time or a larger DDS receive buffer. Cause not found. `.env` keeps 640x480 (the camera remembers its last mode, so keep it explicit). The camera ignores `TRIPOD_PERCIPIO_FPS`.
+
+## GUI (RViz, rqt)
+
+```
+xhost +local:                                              # once per desktop login
+$R run --rm gui                                            # shell with the display; then rviz2 or rqt
+$R run --rm gui rviz2 -d /config/driver.rviz               # robot model, odometry, lidar, head + tripod camera
+$R run --rm gui rviz2 -d /config/localization.rviz         # table frame: table outline, camera poses, debug images
+```
+
+The `gui` service (in `compose.jazzy.yaml`) uses X11 (Xwayland too) with software OpenGL; `LIBGL_ALWAYS_SOFTWARE=0` tries the GPU.
+
+## Walking with the keyboard
+
+With `wbc` balancing (`/wbc/activate`), stop `walk_to_box` first (it publishes a zero `/cmd_vel` at 20 Hz even when idle), then:
+
+```
+$R --profile walk stop walk_to_box
+$R run --rm shell ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p speed:=0.2 -p turn:=0.4
+```
+
+`i` / `,` forward / back, `j` / `l` turn, Shift+`J` / `L` sideways, `k` stop. Hold the key: `wbc` stops when no `/cmd_vel` arrives for 0.5 s. `wbc` caps the speeds at 0.4 m/s forward, 0.25 m/s sideways, 0.6 rad/s.
 
 ## Desk test (no robot, no webcam)
 
@@ -103,15 +163,16 @@ The Isaac Sim pipeline (`sim/`, see [sim/README.md](sim/README.md)) walks the G1
 
 1. Nothing else may command the motors. Stop NVIDIA's deployment if it runs, and release Unitree's built-in controller (debug mode, L2+R2 on the remote). In this state `/arm_sdk` and `/api/sport/request` have no listener on the robot.
 2. Dry run: `docker compose --profile wbc up wbc`, then `ros2 service call /wbc/start std_srvs/srv/Trigger` and look at `/wbc/lowcmd_intended`.
-3. With motion: `WBC_ENABLE_MOTION=true docker compose --profile wbc up wbc`, then `/wbc/start`. The node ramps from the measured pose to the policy's stance in 3 s, then the policy balances. It refuses to start while another publisher is on `/lowcmd`.
-4. Two steps forward: `ros2 topic pub -r 10 -t 20 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.2}}"`. No `/cmd_vel` for 0.5 s means zero velocity.
-5. `ros2 service call /wbc/stop std_srvs/srv/Trigger` puts every joint in damping. The node does the same by itself when `/lowstate` is older than 0.1 s or the pelvis tilts more than 40°.
+3. Stand, robot hanging: `WBC_ENABLE_MOTION=true docker compose --profile wbc up wbc`, then `/wbc/start`. The node ramps from the measured pose to the policy's stance in 3 s and HOLDs it with the policy off (a balancing policy with the feet in the air kicks). It refuses to start while another publisher is on `/lowcmd`.
+4. Lower the gantry until both feet are flat, harness still on, then `ros2 service call /wbc/activate std_srvs/srv/Trigger`: the policy balances. Refused unless in HOLD, or with the pelvis tilted more than 15°. `/wbc/hold` turns the policy off again and ramps back to the stance (raise the gantry first). This is the HOLD → ACTIVE sequence of g1-ctrl-kit's `tools/g1_wbc_real.py`.
+5. Two steps forward (policy on): `ros2 topic pub -r 10 -t 20 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.2}}"`. No `/cmd_vel` for 0.5 s means zero velocity.
+6. `ros2 service call /wbc/stop std_srvs/srv/Trigger` puts every joint in damping. The node does the same by itself when `/lowstate` is older than 0.1 s or the pelvis tilts more than 40°.
 
 `tools/robot/` has the scripts used on 2026-11-29 (topic list of the robot, bag extraction, an `/arm_sdk` raise test). The model files in `src/g1_wbc/models/` are under the NVIDIA Open Model License (text next to them).
 
 ## Walk to the box
 
-With `wbc_node` as the walking controller, `walk_to_box` is unchanged and `wbc` takes the place of `loco_sender` in everything below (`docker compose --profile walk up -d walk_to_box wbc`, `WBC_ENABLE_MOTION` instead of `WALK_ENABLE_MOTION`). The `loco_sender` text describes the alternative with Unitree's built-in walking.
+With `wbc_node` as the walking controller, `walk_to_box` is unchanged and `wbc` takes the place of `loco_sender` in everything below (`docker compose --profile walk up -d walk_to_box wbc`). `wbc` walks on whatever arrives on `/cmd_vel`, so `walk_to_box` has its own motion switch: without `WALK_ENABLE_MOTION=true` it sends its command to `/walk_to_box/cmd_vel_dry_run` instead of `/cmd_vel`. To walk to a floor marker instead of the box: `python3 /ws/tools/robot/stance_at_marker.py --id 6 --standoff 0.6` (in the shell container) publishes a stance goal in front of the marker, then `ros2 service call /walk_to_box/start_stance std_srvs/srv/Trigger`. The `loco_sender` text describes the alternative with Unitree's built-in walking.
 
 `g1_navigation` brings the robot to a stand-off pose in front of the box, using `/localizer/robot_pose` and the detector's box pose. **It has never run on the real robot.** It was tested only in the closed-loop desk test below.
 
