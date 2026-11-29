@@ -208,6 +208,17 @@ services:
       /ws/install/g1_manipulation/lib/g1_manipulation/sim_arm_node --ros-args -r __node:=sim_arm
       --params-file /config/params.yaml
 
+  # `docker compose run --rm teleop` -> walk the robot from this terminal's keyboard (teleop_twist_keyboard).
+  # Publishes /wbc/teleop_cmd_vel, which wbc_node puts above /cmd_vel: the first key stops walk_to_box.
+  teleop:
+    <<: *ros
+    profiles: [tools]
+    stdin_open: true
+    tty: true
+    command: >-
+      ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/wbc/teleop_cmd_vel
+      -p speed:=${TELEOP_SPEED:-0.2} -p turn:=${TELEOP_TURN:-0.4}
+
   # `docker compose run --rm shell` -> a shell with the workspace sourced (ros2 topic echo, tf2_echo, ...)
   shell:
     <<: *ros

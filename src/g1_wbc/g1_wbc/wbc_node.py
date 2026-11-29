@@ -2,6 +2,13 @@
 
     /lowstate (unitree_hg/LowState)  ->  policy at 50 Hz  ->  /lowcmd (unitree_hg/LowCmd, all 29 motors)
     /cmd_vel  (geometry_msgs/Twist)      velocity command: x forward, y left [m/s], angular.z [rad/s]
+    ~/teleop_cmd_vel (geometry_msgs/Twist)  the operator's velocity command (keyboard: compose service teleop).
+                                         Takes precedence: the first message stops every service in
+                                         teleop_stop_services (walk_to_box) and blocks /cmd_vel. /cmd_vel counts
+                                         again only after teleop has been quiet for teleop_holdoff_s AND the
+                                         command that was running has ended (a zero message, or silence for
+                                         cmd_timeout_s), so an earlier command never resumes by itself.
+                                         Arm targets (/arm_sdk) are not touched.
     /arm_sdk  (unitree_hg/LowCmd)        arm targets in Unitree's arm_sdk format (weight in motor slot 29),
                                          so hands_above_batt works unchanged; waist entries are ignored
     ~/posture (Float64MultiArray)        optional [height m, torso roll, pitch, yaw rad] (default 0.74, 0, 0, 0)
@@ -56,15 +63,20 @@ class WbcNode(Node):
         self.activate_tilt = math.radians(float(p("activate_tilt_deg", 15.0)))
         self.vmax = np.array([float(p("max_vx", 0.4)), float(p("max_vy", 0.25)), float(p("max_wz", 0.6))])
         self.cmd_timeout = float(p("cmd_timeout_s", 0.5))
+        self.teleop_holdoff = float(p("teleop_holdoff_s", 2.0))
+        self.teleop_stops = [s for s in p("teleop_stop_services", ["/walk_to_box/stop"]) if s]
         self.max_arm_tau = float(p("max_arm_tau", 12.0))
         self.damp_kd = float(p("damp_kd", 8.0))
         self.policy = GearWbcPolicy(p("model_dir", "") or None)
         self.state, self.ls, self.t_ls = IDLE, None, -1e9
         self.cmd, self.t_cmd = np.zeros(3), -1e9
+        self.tele, self.t_tele, self.t_released, self.cmd_blocked = np.zeros(3), -1e9, -1e9, False
         self.arm_q, self.arm_tau, self.arm_w, self.t_arm = np.zeros(14), np.zeros(14), 0.0, -1e9
         self.q_start, self.t_ramp = None, 0.0
         self.create_subscription(LowState, "/lowstate", self.on_lowstate, qos_profile_sensor_data)
         self.create_subscription(Twist, p("cmd_vel_topic", "/cmd_vel"), self.on_cmd, 10)
+        self.create_subscription(Twist, "~/teleop_cmd_vel", self.on_teleop, 10)
+        self.stop_clients = {s: self.create_client(Trigger, s) for s in self.teleop_stops}
         self.create_subscription(LowCmd, p("arm_sdk_topic", "/arm_sdk"), self.on_arm, 10)
         self.create_subscription(Float64MultiArray, "~/posture", self.on_posture, 10)
         self.topic = "/lowcmd" if self.enable else "~/lowcmd_intended"
@@ -85,6 +97,34 @@ class WbcNode(Node):
     def on_cmd(self, m):
         self.cmd = np.clip([m.linear.x, m.linear.y, m.angular.z], -self.vmax, self.vmax)
         self.t_cmd = self.now()
+        if self.cmd_blocked and not self.cmd.any():                 # the earlier command has ended
+            self.cmd_blocked = False
+
+    def on_teleop(self, m):
+        t = self.now()
+        if t - self.t_tele > self.teleop_holdoff:                    # teleop takes over
+            self.cmd_blocked = True
+            stopped = []
+            for name, cli in self.stop_clients.items():
+                if cli.service_is_ready():
+                    cli.call_async(Trigger.Request())                # fire and forget: never block the loop
+                    stopped.append(name)
+            self.get_logger().info("teleop took over: /cmd_vel ignored" +
+                                   (f", called {', '.join(stopped)}" if stopped else ""))
+        self.tele = np.clip([m.linear.x, m.linear.y, m.angular.z], -self.vmax, self.vmax)
+        self.t_tele = t
+
+    def velocity(self, t):
+        """The command to walk with now: teleop while it is active, else a fresh /cmd_vel that is not blocked."""
+        if t - self.t_tele < self.teleop_holdoff:
+            return self.tele if t - self.t_tele < self.cmd_timeout else np.zeros(3)
+        if self.t_tele > 0 and self.t_tele + self.teleop_holdoff > self.t_released:
+            self.t_released = t
+            self.get_logger().info("teleop quiet: /cmd_vel accepted again once the earlier command has ended")
+        if t - self.t_cmd >= self.cmd_timeout:
+            self.cmd_blocked = False                                 # silence also ends the earlier command
+            return np.zeros(3)
+        return np.zeros(3) if self.cmd_blocked else self.cmd
 
     def on_arm(self, m):
         self.arm_q = np.array([m.motor_cmd[i].q for i in range(15, 29)])
@@ -166,7 +206,7 @@ class WbcNode(Node):
         if self.state == DAMP:
             tgt, kp, kd = q, np.zeros(29), np.full(29, self.damp_kd)
         else:
-            cmd = self.cmd if t - self.t_cmd < self.cmd_timeout else np.zeros(3)
+            cmd = self.velocity(t)
             arm_w = self.arm_w if t - self.t_arm < 0.5 else 0.0
             tgt = np.zeros(29)
             tgt[ARM] = arm_w * self.arm_q                       # weight 0 = arms at the zero pose, as in Isaac
