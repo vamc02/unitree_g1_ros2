@@ -52,3 +52,20 @@ most 5 per second.
 - The rim stickers need about 40 px in the tripod image: camera 1.3-1.5 m from the box, looking down.
 - With no table marker in view there is no TF `table` -> camera and both poses come in the camera frame.
 - The 5 cm keyboard steps themselves are still only a brief (`TASK_displacement.md`).
+
+## The whole sequence, stage by stage: `tools/robot/real_pipeline.sh`
+
+```
+tools/robot/real_pipeline.sh                 # print the plan, run nothing
+tools/robot/real_pipeline.sh --go            # stage by stage, DRY RUN: nothing moves the robot
+tools/robot/real_pipeline.sh --go --motion   # the same with the walking and arm motion switches on
+```
+
+Enter runs a stage, `s` skips it, `q` quits; everything that starts a controller or moves the robot asks
+for a typed `yes` first. Stages: 0 preflight, 1 head camera, 2 cameras + markers + localiser + box from the
+rim stickers, 3 topic check (including `/object_detector/batt_pose` from the other laptop), 4 `wbc` stand
+and balance, 5 walk to the batt (`go_to_batt.py`), 6 hands above the batt, 7 pick / carry / place, which is
+NOT ported: the script says so and stops there.
+
+It names every service it starts and never recreates a running `wbc`. Checked: syntax and the printed
+plan. Not checked: any `--go` run, on or off the robot.
