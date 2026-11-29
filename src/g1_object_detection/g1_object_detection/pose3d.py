@@ -29,7 +29,9 @@ OPENING = (0.516, 0.396)          # clear opening of the short box [m], tape-mea
 WALL = 0.052                      # timber wall thickness
 HEIGHT = 0.13                     # frame top above the floor: 12 cm cavity + 1 cm base board
 BOX_OUTER = (OPENING[0] + 2 * WALL, OPENING[1] + 2 * WALL)
-BATT_SIZE = (0.52, 0.50, 0.12)
+BATT_SIZE = (0.49, 0.39, 0.13)    # along the box's x (long side), y, z [m]; tape-measured by the team
+                                  # 2026-11-29 (39 x 49 x 13 cm). Was 0.52 x 0.50 x 0.12, never re-measured
+                                  # after the cut. 13 cm in a 12 cm cavity: a seated batt stands 1 cm proud.
 BATT_ON_RIM_Z = 0.0025 + BATT_SIZE[2] / 2       # batt centre above the frame top when lying on it
 BATT_SEATED_Z = -0.12 + BATT_SIZE[2] / 2        # batt centre when pressed in onto the base board
 BATT_ON_FLOOR_Z = -HEIGHT + BATT_SIZE[2] / 2     # batt centre when lying on the surface the box stands on
@@ -209,8 +211,10 @@ def batt_corners_box(x, y, yaw, zc) -> np.ndarray:
 def fit_batt(mask: np.ndarray, T_cam_box: np.ndarray, K, dist=None, fit_z=True, scale=0.25) -> dict | None:
     """Batt cuboid pose in the box frame whose projected silhouette best overlaps `mask` (HxW bool).
 
-    Pattern search on IoU on a downscaled image. Starts: batt lying on the frame top and batt seated in the
-    box, yaw -30 / 0 / +30. Yaw limited to [-45, 45] deg. Returns {x, y, zc, yaw_deg, iou, T_box_batt}.
+    Pattern search on IoU on a downscaled image. Starts: batt lying on the frame top, batt seated in the
+    box, batt beside the box. The batt is not square (49 x 39 cm), so a batt that is not in the box is
+    searched over yaw [-90, 90] deg (starts every 30 deg); seated it only fits one way: [-45, 45], starts
+    -30 / 0 / +30. Returns {x, y, zc, yaw_deg, iou, where, T_box_batt}; where = on_rim | seated | beside.
     """
     h, w = mask.shape
     sw, sh = max(1, int(w * scale)), max(1, int(h * scale))
@@ -246,11 +250,14 @@ def fit_batt(mask: np.ndarray, T_cam_box: np.ndarray, K, dist=None, fit_z=True, 
     # opening (0.5 cm play), so x = y = 0 and only yaw and the depth are searched.
     # (c) lying on the surface the box stands on, beside the box (not overlapping its footprint).
     starts = [((BATT_ON_RIM_Z,), (-0.02, 1.0), True, False)]
+    names = ["on_rim", "seated", "beside"]
     if fit_z:
         starts.append(((BATT_SEATED_Z, -0.01), (BATT_SEATED_Z, 0.0), False, False))
         starts.append(((BATT_ON_FLOOR_Z,), (BATT_ON_FLOOR_Z, BATT_ON_FLOOR_Z), True, True))
-    best_p, best = None, -1.0
-    for z0s, (zlo, zhi), free_xy, beside in starts:
+    best_p, best, where = None, -1.0, names[0]
+    for name, (z0s, (zlo, zhi), free_xy, beside) in zip(names, starts):
+        yaw_max = 90.0 if free_xy else 45.0
+        yaw_starts = (-60.0, -30.0, 0.0, 30.0, 60.0, 90.0) if free_xy else (-30.0, 0.0, 30.0)
         def score(p):
             # beside the box: the centres must be at least about half a batt + half a box apart along x or y
             if beside and max(abs(p[0]) - (BOX_OUTER[0] + BATT_SIZE[0]) / 2,
@@ -269,7 +276,7 @@ def fit_batt(mask: np.ndarray, T_cam_box: np.ndarray, K, dist=None, fit_z=True, 
                         x0, y0 = [(v if i != k else math.copysign(lim[k], v if v else 1.0)) for i, v in enumerate((x0, y0))]
             else:
                 x0 = y0 = 0.0
-            for yaw0 in (-30.0, 0.0, 30.0):
+            for yaw0 in yaw_starts:
                 p = np.array([x0, y0, yaw0, z0])
                 step = np.array([0.05 * free_xy, 0.05 * free_xy, 10.0, 0.03 if fit_z else 0.0])
                 f = score(p)
@@ -281,7 +288,7 @@ def fit_batt(mask: np.ndarray, T_cam_box: np.ndarray, K, dist=None, fit_z=True, 
                         for sgn in (1, -1):
                             q = p.copy()
                             q[i] += sgn * step[i]
-                            q[2] = min(45.0, max(-45.0, q[2]))
+                            q[2] = min(yaw_max, max(-yaw_max, q[2]))
                             q[3] = min(zhi, max(zlo, q[3]))
                             fq = score(q)
                             if fq > f:
@@ -290,9 +297,9 @@ def fit_batt(mask: np.ndarray, T_cam_box: np.ndarray, K, dist=None, fit_z=True, 
                     if not improved:
                         step = step / 2
                 if f > best:
-                    best_p, best = p, f
+                    best_p, best, where = p, f, name
     x, y, yaw, zc = (float(v) for v in best_p)
-    return {"x": x, "y": y, "zc": zc, "yaw_deg": yaw, "iou": float(best),
+    return {"x": x, "y": y, "zc": zc, "yaw_deg": yaw, "iou": float(best), "where": where,
             "T_box_batt": T_from(Rz(yaw), (x, y, zc))}
 
 

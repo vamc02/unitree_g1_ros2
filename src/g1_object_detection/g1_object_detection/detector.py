@@ -45,7 +45,8 @@ class Box:
 @dataclass
 class Result:
     boxes: list[Box]
-    box: dict | None = None        # pose3d.box_from_slot result (+ "slot_index"), camera frame
+    box: dict | None = None        # pose3d.box_from_slot result (+ "slot_index"), camera frame; with an
+                                   # external box pose: that pose, "source": "external", slot_index None
     batt: dict | None = None       # pose3d.fit_batt result (+ "T_cam_batt", "used"), or None
     crop: list[int] | None = None  # [x0, y0, side] of the second pass, if it ran
 
@@ -62,7 +63,8 @@ class Detector:
 
     def __init__(self, model_path: str, classes: list[str], confidence: float, device: str, logger,
                  confidences: dict[str, float] | None = None, pose: bool = True, crop: bool = False,
-                 crop_min_gain: float = 2.0, batt_min_iou: float = 0.5, max_reproj_rel: float = 0.035) -> None:
+                 crop_min_gain: float = 2.0, batt_min_iou: float = 0.5, max_reproj_rel: float = 0.035,
+                 max_beside: int = 3) -> None:
         import torch
         from ultralytics import YOLO
 
@@ -80,6 +82,7 @@ class Detector:
         self.conf = {name: (confidences or {}).get(name, confidence) for name in files}
         self.pose, self.crop, self.crop_min_gain = pose, crop, crop_min_gain
         self.batt_min_iou, self.max_reproj_rel = batt_min_iou, max_reproj_rel
+        self.max_beside = max_beside                 # batt masks away from the box that get a 3D fit
         logger.info("models: " + ", ".join(f"{n} ({files[n].name}, conf {self.conf[n]})" for n in files)
                     + f" on {device}")
 
@@ -152,17 +155,27 @@ class Detector:
         best[1]["slot_index"] = best[0]
         return best[1]
 
-    def run(self, bgr: np.ndarray, K=None, dist=None, focal: float | None = None) -> Result:
+    def run(self, bgr: np.ndarray, K=None, dist=None, focal: float | None = None,
+            T_cam_box: np.ndarray | None = None) -> Result:
         """Detections plus, if `pose`, the box and batt poses in the camera frame.
 
         K, dist: intrinsics from camera_info. Without K a focal length is guessed per image (phone photos).
+        T_cam_box: a box pose from elsewhere (the rim stickers, g1_localization box_markers). It replaces the
+        pose from the slot mask, which is several cm off from a flat view. Needs K.
         """
         boxes = self._predict(bgr)
         res = Result(boxes)
         if not self.pose:
             self._finish(boxes)
             return res
-        box = self._box_pose(boxes, K, dist, bgr.shape, focal)
+        external = None
+        if T_cam_box is not None and K is not None:
+            Kx = np.asarray(K, float)
+            external = {"T_cam_box": np.asarray(T_cam_box, float), "K": Kx, "reproj_px": 0.0, "reproj_rel": 0.0,
+                        "corners": pose3d.project(pose3d.OUTER, T_cam_box, Kx, dist).round(1).tolist(),
+                        "rim": pose3d.project(pose3d.RIM, T_cam_box, Kx, dist).round(1).tolist(),
+                        "slot_index": None, "source": "external"}
+        box = external or self._box_pose(boxes, K, dist, bgr.shape, focal)
         if box is not None and self.crop:
             Kc = box["K"]
             x0, y0, side = pose3d.crop_around_box(box["T_cam_box"], Kc, dist, bgr.shape)
@@ -175,10 +188,11 @@ class Detector:
                                                    and y0 <= (b.xyxy[1] + b.xyxy[3]) / 2 < y0 + side)]
                 boxes = crop + outside
                 res.boxes, res.crop = boxes, [x0, y0, side]
-                box2 = self._box_pose(boxes, K, dist, bgr.shape, focal or Kc[0, 0])
-                if box2 is None:                       # crop pass lost the slot: keep the first pose
-                    box["slot_index"] = None
-                box = box2 or box
+                if external is None:
+                    box2 = self._box_pose(boxes, K, dist, bgr.shape, focal or Kc[0, 0])
+                    if box2 is None:                   # crop pass lost the slot: keep the first pose
+                        box["slot_index"] = None
+                    box = box2 or box
         self._finish(boxes)
         res.box = box
         if box is None:
@@ -196,16 +210,27 @@ class Detector:
             if b.class_id == "batt" and (b.mask & region).sum() >= 0.5 * max(1, b.mask.sum()):
                 mask |= b.mask
                 used.append(i)
-        if used:
-            fit = pose3d.fit_batt(mask, box["T_cam_box"], Kb, dist)
-            if fit is not None and fit["iou"] >= self.batt_min_iou:
-                fit["T_cam_batt"] = box["T_cam_box"] @ fit["T_box_batt"]
-                fit["used"] = used
-                fit["corners"] = pose3d.project(pose3d.batt_corners_box(fit["x"], fit["y"], fit["yaw_deg"], fit["zc"]),
-                                                box["T_cam_box"], Kb, dist).round(1).tolist()
-                res.batt = fit
-                for i in used:
-                    boxes[i].info["batt3d_used"] = True
+        fit = pose3d.fit_batt(mask, box["T_cam_box"], Kb, dist) if used else None
+        if fit is None or fit["iou"] < self.batt_min_iou:
+            # no batt on / in the box: a batt lying beside it (before the pick). Each of the best-scored batt
+            # masks elsewhere is fitted on its own and the best silhouette match is kept; a mask that is
+            # not the 49 x 39 x 13 cm batt (the long wool strip) scores below batt_min_iou.
+            fit, used = None, []
+            others = sorted((i for i, b in enumerate(boxes) if b.class_id == "batt"
+                             and (b.mask & region).sum() < 0.5 * max(1, b.mask.sum())),
+                            key=lambda i: -boxes[i].score)[:self.max_beside]
+            for i in others:
+                f = pose3d.fit_batt(boxes[i].mask, box["T_cam_box"], Kb, dist)
+                if f is not None and f["iou"] >= self.batt_min_iou and (fit is None or f["iou"] > fit["iou"]):
+                    fit, used = f, [i]
+        if fit is not None:
+            fit["T_cam_batt"] = box["T_cam_box"] @ fit["T_box_batt"]
+            fit["used"] = used
+            fit["corners"] = pose3d.project(pose3d.batt_corners_box(fit["x"], fit["y"], fit["yaw_deg"], fit["zc"]),
+                                            box["T_cam_box"], Kb, dist).round(1).tolist()
+            res.batt = fit
+            for i in used:
+                boxes[i].info["batt3d_used"] = True
         return res
 
 
@@ -253,7 +278,8 @@ def draw(bgr: np.ndarray, boxes: list[Box], result: Result | None = None) -> np.
         cv2.putText(img, txt, org, 0, 0.8 * s, (255, 255, 255), max(1, int(2 * s)))
     if result is not None:
         th = max(1, int(2 * s))
-        if result.box is not None and result.box.get("slot_index") is not None:
+        if result.box is not None and (result.box.get("slot_index") is not None
+                                       or result.box.get("source") == "external"):
             pose3d.draw_box(img, result.box["corners"], (0, 255, 255), th)
         if result.batt is not None:
             pose3d.draw_box(img, result.batt["corners"], (255, 0, 255), th)
@@ -310,7 +336,8 @@ def main() -> None:
                                         "focal_px": round(float(r.box["K"][0, 0]), 1)}
         if r.batt is not None:
             entry["batt_pose_camera"] = {**pose_dict(r.batt["T_cam_batt"]), "silhouette_iou": round(r.batt["iou"], 3),
-                                         "in_box": {k: round(r.batt[k], 4) for k in ("x", "y", "zc", "yaw_deg")}}
+                                         "in_box": {k: round(r.batt[k], 4) for k in ("x", "y", "zc", "yaw_deg")},
+                                         "where": r.batt["where"]}
         results[x.name] = entry
         cv2.imwrite(str(out / f"{x.stem}.jpg"), draw(bgr, r.boxes, r))
     (out / "detections.json").write_text(json.dumps(results, indent=1))

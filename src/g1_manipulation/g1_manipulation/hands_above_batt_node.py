@@ -91,7 +91,7 @@ class HandsAboveBattNode(Node):
         p("max_tau_ff", 12.0)                      # N m clamp on the feed-forward torque of an arm joint
         p("max_tau_ff_waist", 25.0)                # ... and of a waist joint; 0 = no feed-forward on the waist
         p("use_box_fallback", True)
-        p("box_top_offset_m", 0.1225)              # batt top above the box's frame top when only the box is known
+        p("box_top_offset_m", 0.1325)              # batt top above the box's frame top when only the box is known
         p("walk_state_max_age_s", 1.5)
         p("pose_max_age_s", 1.0)
         p("target_max_age_s", 10.0)

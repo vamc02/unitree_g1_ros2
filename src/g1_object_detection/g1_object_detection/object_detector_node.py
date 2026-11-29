@@ -22,7 +22,10 @@ objects are nearly square (see README).
 
 Parameters: see README.md (image_topic, camera_info_topic, model_path, classes, confidence, confidences, device,
 max_rate, publish_debug_image, publish_poses, table_frame, tf_fallback_latest, crop_pass, max_reproj_rel,
-batt_min_iou, max_tilt_deg).
+batt_min_iou, max_tilt_deg, box_pose_topic, box_pose_max_age).
+box_pose_topic (default '' = off): take the box pose from this PoseStamped topic (the rim stickers:
+/box_markers/box_pose) instead of the slot mask; ~/box_pose then repeats that pose. The batt is fitted in 3D
+when it lies on, in or beside the box; ~/details says which (batt_pose.where).
 """
 
 from __future__ import annotations
@@ -109,6 +112,13 @@ class ObjectDetectorNode(Node):
                                  batt_min_iou=p("batt_min_iou", 0.5).value,
                                  max_reproj_rel=p("max_reproj_rel", 0.035).value)
         self.K = self.D = None
+        # Box pose from elsewhere (g1_localization box_markers: /box_markers/box_pose) instead of the slot mask.
+        # '' = off. Used while it is younger than box_pose_max_age; given in the image's frame or in table_frame.
+        self.ext_topic = p("box_pose_topic", "").value
+        self.ext_max_age = p("box_pose_max_age", 1.0).value
+        self.ext = None                                  # (PoseStamped, time.monotonic())
+        if self.ext_topic:
+            self.create_subscription(PoseStamped, self.ext_topic, self.on_box_pose, 10)
         self.create_subscription(CameraInfo, info_topic, self.on_info, qos_profile_sensor_data)
         self.create_subscription(Image, image_topic, self.on_image, qos_profile_sensor_data)
         self.pub = self.create_publisher(Detection2DArray, "~/detections", 10)
@@ -131,6 +141,24 @@ class ObjectDetectorNode(Node):
         if msg.k[0] > 0:
             self.K = np.array(msg.k, float).reshape(3, 3)
             self.D = np.array(msg.d, float) if len(msg.d) else None
+
+    def on_box_pose(self, msg: PoseStamped) -> None:
+        self.ext = (msg, time.monotonic())
+
+    def external_box(self, cam_frame: str, stamp) -> np.ndarray | None:
+        """The external box pose in the camera frame, or None (off, stale, or no TF for its frame)."""
+        if self.ext is None or time.monotonic() - self.ext[1] > self.ext_max_age:
+            return None
+        m = self.ext[0]
+        q, t = m.pose.orientation, m.pose.position
+        T = pose3d.T_from(pose3d.quat_to_R(q.x, q.y, q.z, q.w), (t.x, t.y, t.z))
+        if m.header.frame_id == cam_frame:
+            return T
+        if m.header.frame_id == self.table_frame:
+            T_table_cam, _ = self.lookup_table_cam(cam_frame, stamp)
+            if T_table_cam is not None:
+                return np.linalg.inv(T_table_cam) @ T
+        return None
 
     def lookup_table_cam(self, cam_frame: str, stamp) -> tuple[np.ndarray | None, str]:
         if self.tf_buffer is None or not cam_frame:
@@ -161,7 +189,8 @@ class ObjectDetectorNode(Node):
         if self.detector.pose and self.K is None and not self.warned_info:
             self.get_logger().warn("no camera_info yet: no box / batt poses until it arrives")
             self.warned_info = True
-        res = self.detector.run(bgr, self.K, self.D) if self.K is not None else None
+        res = self.detector.run(bgr, self.K, self.D, T_cam_box=self.external_box(msg.header.frame_id, msg.header.stamp)) \
+            if self.K is not None else None
         boxes = res.boxes if res is not None else self.detector.detect(bgr)
         out = Detection2DArray(header=msg.header)
         for b in boxes:
@@ -187,7 +216,8 @@ class ObjectDetectorNode(Node):
                      res.box and {"reproj_px": res.box["reproj_px"], "reproj_rel": res.box["reproj_rel"]}),
                     ("batt", res.batt and res.batt["T_cam_batt"], self.pub_batt,
                      res.batt and {"silhouette_iou": round(res.batt["iou"], 3),
-                                   "in_box": {k: round(res.batt[k], 4) for k in ("x", "y", "zc", "yaw_deg")}})):
+                                   "in_box": {k: round(res.batt[k], 4) for k in ("x", "y", "zc", "yaw_deg")},
+                                   "where": res.batt["where"]})):
                 if T_cam is None:
                     continue
                 T, info = express(T_cam, T_ref_cam)

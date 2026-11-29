@@ -189,7 +189,7 @@ hands_above_batt:                  # g1_manipulation hands_above_batt_node: Ente
     batt_pose_topic: /object_detector/batt_pose
     box_pose_topic: /object_detector/box_pose
     use_box_fallback: true         # no fresh batt pose: hands above the box centre instead (the node says so)
-    box_top_offset_m: 0.1225       # ... with the batt top assumed this far above the box's frame top (batt on the rim)
+    box_top_offset_m: 0.1325       # ... with the batt top assumed this far above the box's frame top (13 cm batt on the rim)
     table_frame: table
     lowstate_topic: /lowstate
     arm_sdk_topic: /arm_sdk
