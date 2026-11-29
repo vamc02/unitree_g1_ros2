@@ -14,8 +14,9 @@ setup(
     zip_safe=True,
     maintainer="vamsi",
     maintainer_email="vamsiatkrishna@gmail.com",
-    description="Object detection (YOLO26s-seg) node: wool batt and box opening",
+    description="Object detection (YOLO26s-seg) node: wool batt and box opening, box and batt poses",
     license="TODO",
     tests_require=["pytest"],
+    extras_require={"test": ["pytest"]},     # newer setuptools ignore tests_require; colcon reads this
     entry_points={"console_scripts": ["object_detector_node = g1_object_detection.object_detector_node:main"]},
 )

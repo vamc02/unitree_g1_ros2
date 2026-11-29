@@ -17,5 +17,10 @@ setup(
     description="Tripod USB webcam publisher",
     license="TODO",
     tests_require=["pytest"],
-    entry_points={"console_scripts": ["tripod_camera_node = g1_cameras.tripod_camera_node:main"]},
+    entry_points={
+        "console_scripts": [
+            "tripod_camera_node = g1_cameras.tripod_camera_node:main",
+            "camera_align = g1_cameras.camera_align:main",
+        ]
+    },
 )

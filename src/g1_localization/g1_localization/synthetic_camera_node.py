@@ -8,6 +8,8 @@ matching camera_info. The localizer's ~/robot_pose must then come out equal to `
     ros2 param set /synthetic_camera torso_in_table "[1.0, 2.25, -0.05, -90.0]"    # x y z (m) yaw (deg)
 
 Publishes <image_topic> and <camera_info_topic> (defaults: the RealSense driver's colour topics).
+Subscribes ~/set_torso_pose (geometry_msgs/PoseStamped, table frame): sets `torso_in_table` from a topic, so
+a simulated robot can move the camera (g1_navigation sim_robot_node, closed-loop walking desk test).
 """
 
 from __future__ import annotations
@@ -17,7 +19,9 @@ import math
 import cv2
 import numpy as np
 import rclpy
+from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
@@ -51,7 +55,13 @@ class SyntheticCamera(Node):
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.rng = np.random.default_rng(0)
         self.tex = {mid: self.marker_tex(mid) for mid in self.lay.table}
+        self.create_subscription(PoseStamped, "~/set_torso_pose", self.on_set_pose, 10)
         self.create_timer(1.0 / p("rate", 3.0).value, self.tick)
+
+    def on_set_pose(self, msg: PoseStamped) -> None:
+        q, t = msg.pose.orientation, msg.pose.position
+        yaw = math.degrees(math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
+        self.set_parameters([Parameter("torso_in_table", value=[float(t.x), float(t.y), float(t.z), yaw])])
 
     def marker_tex(self, mid: int, px: int = 30):
         d = aruco_dict(self.lay.dictionary)

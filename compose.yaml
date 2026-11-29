@@ -4,6 +4,8 @@
 #   docker compose up                                      # robot (+ tripod if COMPOSE_PROFILES has tripod)
 #   docker compose --env-file sim.env up                   # desk test, no robot, no webcam
 #   docker compose --profile detection up object_detector  # the YOLO26 node (GPU image)
+#   docker compose --profile walk up walk_to_box loco_sender   # walk to the box (README: Walk to the box)
+#   docker compose --profile arm run --rm hands_above_batt     # hands above the batt (README: Hands above the batt)
 #   docker compose logs -f localizer                       # one node's output
 #   docker compose restart aruco_head                      # after editing src/g1_bringup/config/*
 #
@@ -21,6 +23,7 @@ x-ros: &ros
   environment:
     ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
     DDS_INTERFACE: ${DDS_INTERFACE:-192.168.123.99}
+    DDS_PEERS: ${DDS_PEERS:-}   # optional unicast discovery peers, see docker/entrypoint.sh
   volumes:
     - ./src/g1_bringup/config:/config:ro
 
@@ -100,6 +103,60 @@ services:
     profiles: [sim]
     command: >-
       ros2 run g1_localization synthetic_camera --ros-args -r __node:=synthetic_camera
+      --params-file /config/params.yaml
+
+  # ---------------------------------------------------------------- walk to the box (g1_navigation)
+  # Profile `walk`: never started by a plain `docker compose up`. walk_to_box only publishes /cmd_vel.
+  # loco_sender is the only service that can move the robot, and only with WALK_ENABLE_MOTION=true.
+  # Both are run directly (not through `ros2 run`), so `docker compose stop` reaches the node and it
+  # sends a zero command before it exits.
+  walk_to_box:
+    <<: *ros
+    profiles: [walk]
+    command: >-
+      /ws/install/g1_navigation/lib/g1_navigation/walk_to_box_node --ros-args -r __node:=walk_to_box
+      --params-file /config/params.yaml -p goal_source:=${WALK_GOAL_SOURCE:-detection}
+      -p standoff_m:=${WALK_STANDOFF_M:-0.50} -p keepout_m:=${WALK_KEEPOUT_M:-0.35}
+      -p table_keepout_m:=${WALK_TABLE_KEEPOUT_M:-0.20}
+
+  loco_sender:
+    <<: *ros
+    profiles: [walk]
+    command: >-
+      /ws/install/g1_navigation/lib/g1_navigation/loco_sender_node --ros-args -r __node:=loco_sender
+      --params-file /config/params.yaml -p enable_motion:=${WALK_ENABLE_MOTION:-false}
+
+  # desk test only (sim_walk.env): stands in for the G1's walking controller and odometry
+  sim_robot:
+    <<: *ros
+    profiles: [walk_sim]
+    command: >-
+      /ws/install/g1_navigation/lib/g1_navigation/sim_robot_node --ros-args -r __node:=sim_robot
+      --params-file /config/params.yaml
+
+  # ---------------------------------------------------------------- hands above the batt (g1_manipulation)
+  # Profile `arm`: never started by a plain `docker compose up`. It is the only service that commands the
+  # arms (Unitree arm_sdk), and only with ARM_ENABLE_MOTION=true; otherwise it prints the plan. Run it in a
+  # terminal: `docker compose --profile arm run --rm hands_above_batt` (Enter = move, Enter = return).
+  # It is run directly, so Ctrl-C and `docker compose stop` reach the node and it ramps the arms' weight
+  # to 0 before it exits (stop_grace_period leaves it the time).
+  hands_above_batt:
+    <<: *ros
+    profiles: [arm]
+    stdin_open: true
+    tty: true
+    stop_grace_period: 20s
+    command: >-
+      /ws/install/g1_manipulation/lib/g1_manipulation/hands_above_batt_node --ros-args -r __node:=hands_above_batt
+      --params-file /config/params.yaml -p enable_motion:=${ARM_ENABLE_MOTION:-false}
+      -p require_arrived:=${ARM_REQUIRE_ARRIVED:-true} -p out_of_reach:=${ARM_OUT_OF_REACH:-refuse}
+
+  # desk test only (sim_arm.env): stands in for the G1's arms behind /arm_sdk and plays /lowstate
+  sim_arm:
+    <<: *ros
+    profiles: [arm_sim]
+    command: >-
+      /ws/install/g1_manipulation/lib/g1_manipulation/sim_arm_node --ros-args -r __node:=sim_arm
       --params-file /config/params.yaml
 
   # `docker compose run --rm shell` -> a shell with the workspace sourced (ros2 topic echo, tf2_echo, ...)

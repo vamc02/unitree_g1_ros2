@@ -81,6 +81,138 @@ object_detector:
     device: cuda:0
     max_rate: 5.0
     publish_debug_image: true
+    # box / batt poses (~/box_pose, ~/batt_pose; short box only). Need camera_info and, for the table frame, TF.
+    camera_info_topic: ""          # "" = <image_topic namespace>/camera_info
+    publish_poses: true
+    table_frame: table             # poses in this frame if TF table -> camera exists, else in the camera frame
+    tf_fallback_latest: true       # no TF at the image stamp (clocks differ): use the latest transform
+    max_reproj_rel: 0.035          # reject a box whose slot corners do not fit a 52.5 x 50.5 cm rectangle
+    max_tilt_deg: 15.0             # reject a box pose this far off level in the table frame
+    batt_min_iou: 0.5              # reject a batt cuboid whose silhouette overlaps the mask less than this
+    crop_pass: false               # second pass on a crop around the box (helps only for a small box in a wide view)
+
+# ---------------------------------------------------------------- walk to the box (g1_navigation)
+walk_to_box:                       # g1_navigation walk_to_box_node: localizer pose + box pose -> /cmd_vel
+  ros__parameters:
+    layout_file: /config/layout.yaml               # table outline = a second keep-out zone
+    table_frame: table
+    robot_pose_topic: /localizer/robot_pose
+    cmd_vel_topic: /cmd_vel                        # Twist: x forward, y left (m/s), angular.z ccw (rad/s)
+    goal_source: detection         # detection | fixed. Docker: WALK_GOAL_SOURCE in the env file
+    goal_topic: /object_detector/box_pose          # PoseStamped; /object_detector/batt_pose walks to the batt
+    fixed_box_pose: [0.95, 1.55, 0.0]              # goal_source fixed: box centre x, y (m), yaw (deg) in the
+                                                   # table frame. PLACEHOLDER: measure it before using it
+    approach: auto                 # side of the box to stand at: auto (the face nearest to the robot) | +x | -x | +y | -y
+    box_half_m: 0.32               # outer half-size of the box (52.5 x 50.5 cm opening + 5 cm walls)
+    standoff_m: 0.50               # goal: torso_link this far from the box's outer face, looking at its centre
+    keepout_m: 0.35                # torso_link is never commanded closer to the box face than this
+    table_keepout_m: 0.20          # same for the table outline of layout.yaml; -1.0 = off
+    heading_mode: face_box         # face_box (look at the box until 0.4 m from the goal) | goal_yaw
+    vx_max: 0.25                   # m/s forward        (the Isaac Sim demo used 0.40 / 0.25 / 0.25 / 0.6)
+    vx_back_max: 0.15              # m/s backward
+    vy_max: 0.15                   # m/s sideways
+    wz_max: 0.40                   # rad/s
+    acc_max: 0.5                   # m/s^2 command slew
+    wacc_max: 1.5                  # rad/s^2
+    v_floor: 0.05                  # m/s: smallest translation command outside the tolerance
+    pos_tol_m: 0.05                # stop inside 5 cm and 5 deg ...
+    yaw_tol_deg: 5.0
+    pos_redo_m: 0.08               # ... and walk again (max_retries times) if worse than 8 cm / 6 deg after settle_s
+    yaw_redo_deg: 6.0
+    max_retries: 2
+    pose_timeout_s: 0.5            # stop rules, see the README: no localizer pose for this long
+    max_pose_jump_m: 0.08          # pose estimate stepped by more than this
+    max_pose_jump_deg: 8.0
+    fix_slow_after_s: 2.5          # no marker fix for this long: half speed
+    fix_stop_after_s: 10.0         # ... for this long: stop (and no start)
+    max_blind_travel_m: 1.0        # commanded path without a fresh marker fix
+    goal_max_age_s: 5.0            # a detected box pose must be this fresh when the walk starts
+    track_goal: false              # false: the goal is fixed when the walk starts
+    goal_shift_stop_m: 0.15        # a later detection this far from the first one: stop
+    max_goal_distance_m: 3.0
+    walk_timeout_s: 60.0
+
+loco_sender:                       # g1_navigation loco_sender_node: /cmd_vel -> Unitree loco SetVelocity
+  ros__parameters:
+    enable_motion: false           # false = dry run, nothing is sent to the robot. Docker: WALK_ENABLE_MOTION
+    cmd_vel_topic: /cmd_vel
+    request_topic: /api/sport/request              # unitree_api/Request, api_id 7105
+    response_topic: /api/sport/response
+    rate: 10.0                     # Hz
+    duration_s: 1.0                # each command is valid this long on the robot (the SDK default)
+    cmd_timeout_s: 0.5             # no Twist for this long: send zero
+    max_vx: 0.30                   # hard clamps of the sender, whatever the controller asks for
+    max_vy: 0.20
+    max_wz: 0.50
+
+sim_robot:                         # g1_navigation sim_robot_node: desk test only (sim_walk.env)
+  ros__parameters:
+    start_pose: [1.05, 2.25, -85.0]                # torso x, y (m), yaw (deg) in the table frame
+    odom_topic: /odommodestate
+    speed_scale: [0.8, 0.65, 0.95]                 # achieved / commanded (vx, vy, wz)
+    tau_s: 0.25                                    # response lag
+    odom_scale: 1.02                               # the simulated odometry over-reports distance by 2 %
+
+# ---------------------------------------------------------------- hands above the batt (g1_manipulation)
+hands_above_batt:                  # g1_manipulation hands_above_batt_node: Enter -> both hands above the batt
+  ros__parameters:
+    enable_motion: false           # false = dry run, nothing is sent to the robot. Docker: ARM_ENABLE_MOTION
+    require_arrived: true          # wait for walk_to_box's ARRIVED. false = bench test. Docker: ARM_REQUIRE_ARRIVED
+    walk_state_topic: /walk_to_box/state
+    robot_pose_topic: /localizer/robot_pose        # torso_link in the table frame
+    batt_pose_topic: /object_detector/batt_pose
+    box_pose_topic: /object_detector/box_pose
+    use_box_fallback: true         # no fresh batt pose: hands above the box centre instead (the node says so)
+    box_top_offset_m: 0.1225       # ... with the batt top assumed this far above the box's frame top (batt on the rim)
+    table_frame: table
+    lowstate_topic: /lowstate
+    arm_sdk_topic: /arm_sdk
+    # target
+    height_above_batt_m: 0.12      # palm centres above the batt top
+    batt_thickness_m: 0.12         # batt pose = its centre; top = centre + half of this
+    hand_spacing_m: 0.24           # between the two palm centres, left and right of the batt centre
+    forward_offset_m: 0.0          # shift along the fingers; negative = nearer to the robot
+    align_with_batt: false         # false: fingers along the robot's heading. true: along the nearest batt edge
+    out_of_reach: refuse           # refuse | shorten (same height, as far towards the batt as the arms reach)
+    reach_margin_m: 0.03           # shorten: stay this far inside the reach limit
+    max_waist_pitch_rad: 0.0       # > 0: the waist may lean forward up to this if the arms alone do not reach (max 0.45)
+    # limits and checks
+    max_joint_speed: 0.4           # rad/s, peak of every joint (Unitree's example: 0.5)
+    min_move_s: 2.0                # shortest duration of one trajectory segment
+    limit_margin_rad: 0.05         # distance kept from every URDF joint limit
+    ik_tol_m: 0.003                # refuse if the IK ends further than this from a palm target
+    ik_tol_deg: 2.0
+    check_clearance: true          # refuse if no path keeps the hands above the batt top while over the box
+    box_half_m: 0.32               # outer half-size of the box (as walk_to_box)
+    footprint_margin_m: 0.02
+    clearance_m: 0.03
+    via_spread_rad: 0.8            # shoulder roll of the around-the-sides path (hands go about 0.55 m out to each side)
+    pose_max_age_s: 1.0            # robot pose older than this: refuse
+    target_max_age_s: 10.0         # batt / box pose older than this: not used
+    walk_state_max_age_s: 1.5
+    lowstate_max_age_s: 0.5
+    max_tracking_error_rad: 0.30   # a joint this far from its command for tracking_error_hold_s: stop and hold
+    tracking_error_hold_s: 0.3
+    # command (Unitree arm_sdk)
+    rate: 50.0                     # Hz
+    kp: 60.0                       # Unitree's example values; the waist joints get waist_gain_scale times these
+    kd: 1.5
+    waist_gain_scale: 4.0
+    gravity_ff_scale: 1.0          # torque feed-forward = this x the gravity torque of each joint (URDF masses). 0.0 = tau 0
+                                   # as in Unitree's basic example: the palms then hang about 0.10 m low (model)
+    max_tau_ff: 12.0               # N m clamp on that feed-forward, arm joints (the model asks for about 7.5)
+    max_tau_ff_waist: 25.0         # ... waist joints (about 17 with both arms out). 0.0 = none on the waist
+    hand_mass_kg: 0.54             # one Inspire hand (its URDF says 0.19; weigh it)
+    engage_s: 1.0                  # weight 0 -> 1 while the measured angles are commanded
+    release_s: 2.0                 # weight 1 -> 0 after the return
+    shutdown_release_s: 5.0        # weight -> 0 on Ctrl-C / docker stop, wherever the arms are (they sink to their rest pose meanwhile)
+
+sim_arm:                           # g1_manipulation sim_arm_node: desk test only (sim_arm.env)
+  ros__parameters:
+    rest_arm: [0.25, 0.20, 0.0, 0.95, 0.0, 0.0, 0.0]   # left arm joint angles of the "built-in" pose (arms hanging); right mirrored
+    tau_s: 0.06                    # response lag
+    gravity_sag: true              # a PD joint without torque feed-forward hangs low by gravity torque / kp
+    hand_mass_kg: 0.54
 
 # ---------------------------------------------------------------- desk test without the robot
 synthetic_camera:                  # g1_localization synthetic_camera: renders what the head camera would see

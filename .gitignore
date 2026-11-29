@@ -3,6 +3,7 @@ install/
 log/
 __pycache__/
 *.pyc
+.pytest_cache/
 src/g1_bringup/config/models/*
 !src/g1_bringup/config/models/.gitkeep
 # the two fine-tuned detection models (23 MB each); other weights stay out of git

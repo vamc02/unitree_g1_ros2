@@ -3,7 +3,7 @@
 <package format="3">
   <name>g1_object_detection</name>
   <version>0.1.0</version>
-  <description>Object detection node (YOLO26) on a camera image; publishes vision_msgs/Detection2DArray. Finds the wool batt and the opening of the timber box.</description>
+  <description>Object detection node (YOLO26) on a camera image; publishes vision_msgs/Detection2DArray. Finds the wool batt and the opening of the timber box, and publishes the box and batt poses (geometry_msgs/PoseStamped).</description>
   <maintainer email="vamsiatkrishna@gmail.com">vamsi</maintainer>
   <license>TODO</license>
 
@@ -11,6 +11,9 @@
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>vision_msgs</exec_depend>
   <exec_depend>std_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
